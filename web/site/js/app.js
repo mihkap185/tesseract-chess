@@ -50,7 +50,7 @@ const saved = (() => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) |
 const settings = {
   level: saved.level ?? 4, side: saved.side ?? 'w', theme: saved.theme ?? 'slate', set: saved.set ?? 'cburnett',
   coords: saved.coords ?? true, sound: saved.sound ?? true, showEval: saved.showEval ?? false,
-  ideas: saved.ideas ?? false, lines: saved.lines ?? 3, strength: saved.strength ?? 'level', aStrength: saved.aStrength ?? 'full',
+  ideas: saved.ideas ?? false, lines: saved.lines ?? 3, strength: saved.ideaStrength ?? 'full', aStrength: saved.aStrength ?? 'full',
 };
 // game: the game against Tesseract. start = FEN of a set-up position, or null for the normal start.
 const game = { start: null, moves: [], user: 'w', level: settings.level, result: null, seed: Math.floor(Math.random() * 2e9) };
@@ -63,7 +63,7 @@ const ed = { board: {}, turn: 'w', castling: 'KQkq', tool: 'wP' };
 let mode = ['play', 'analysis', 'editor'].includes(saved.mode) ? saved.mode : 'play';
 let flipped = false;
 const persist = () => {
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ ...settings, game, ana, mode: mode === 'editor' ? 'play' : mode })); } catch { /* private mode */ }
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ ...settings, ideaStrength: settings.strength, strength: undefined, game, ana, mode: mode === 'editor' ? 'play' : mode })); } catch { /* private mode */ }
 };
 
 // ---------- rules (a second engine instance on the main thread, used only for move generation) ----------
