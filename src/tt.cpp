@@ -1,17 +1,37 @@
 #include "tt.h"
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
+#if defined(_WIN32)
+#include <malloc.h>
+#endif
 #include <thread>
 #include <vector>
 
 TranspositionTable TT;
 
-TranspositionTable::~TranspositionTable() { std::free(table); }
+static void* aligned_alloc64(size_t bytes) {
+#if defined(_WIN32)
+    return _aligned_malloc(bytes, 64);
+#else
+    return std::aligned_alloc(64, (bytes + 63) / 64 * 64);
+#endif
+}
+
+static void aligned_free64(void* p) {
+#if defined(_WIN32)
+    _aligned_free(p);
+#else
+    std::free(p);
+#endif
+}
+
+TranspositionTable::~TranspositionTable() { aligned_free64(table); }
 
 void TranspositionTable::resize(size_t mb) {
-    std::free(table);
+    aligned_free64(table);
     count = mb * 1024 * 1024 / sizeof(TTCluster);
-    table = static_cast<TTCluster*>(std::aligned_alloc(64, count * sizeof(TTCluster)));
+    table = static_cast<TTCluster*>(aligned_alloc64(count * sizeof(TTCluster)));
     clear();
 }
 
