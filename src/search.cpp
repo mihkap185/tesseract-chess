@@ -16,6 +16,7 @@ int moveOverhead = 30;
 int evalNoise = 0;
 int skillLevel = 0;
 uint64_t noiseSeed = 0x9E3779B97F4A7C15ULL;
+int multiPV = 1;
 bool silent = false;
 }  // namespace Search
 
@@ -652,6 +653,7 @@ void SearchThread::search_root() {
     for (int i = 0; i < MAX_PLY + 4; i++) (ss + i)->ply = i;
 
     int maxDepth = hardNodes ? MAX_PLY - 10 : limits.depth ? limits.depth : MAX_PLY - 10;
+    if (multiPV > 1 && id == 0 && !hardNodes && rootMoves.size() > 1) { search_root_multi(ss, maxDepth); return; }
     int prevScore = 0;
     Move lastBest = Move::none();
     int stability = 0;
@@ -718,6 +720,75 @@ void SearchThread::search_root() {
             }
         }
     }
+}
+
+// MultiPV: at each depth, search the root once per line, each time leaving out the moves already
+// chosen as better lines. Only the main thread does this; it is used by the web analysis board.
+void SearchThread::search_root_multi(Stack* ss, int maxDepth) {
+    struct Line { Move pv[MAX_PLY + 1]; int len = 0; int score = -VALUE_INF; };
+    const std::vector<Move> all = rootMoves;
+    const int k = std::min<int>(multiPV, int(all.size()));
+    std::vector<Line> lines(k), prev;
+    for (rootDepth = 1; rootDepth <= maxDepth; rootDepth++) {
+        std::vector<Line> cur;
+        std::vector<Move> taken;
+        bool aborted = false;
+        for (int li = 0; li < k; li++) {
+            rootMoves.clear();
+            for (Move m : all)
+                if (std::find(taken.begin(), taken.end(), m) == taken.end()) rootMoves.push_back(m);
+            // order hint: this line's move from the previous depth, if still available
+            bestMove = rootMoves[0];
+            for (auto& l : prev)
+                if (l.len && std::find(rootMoves.begin(), rootMoves.end(), l.pv[0]) != rootMoves.end()) { bestMove = l.pv[0]; break; }
+            selDepth = 0;
+            int prevScore = li < int(prev.size()) ? prev[li].score : 0;
+            int delta = P.aspDelta, alpha = -VALUE_INF, beta = VALUE_INF;
+            if (rootDepth >= 4 && li < int(prev.size())) {
+                alpha = std::max(prevScore - delta, -VALUE_INF);
+                beta = std::min(prevScore + delta, VALUE_INF);
+            }
+            int score;
+            while (true) {
+                score = search(ss, alpha, beta, rootDepth, false, true);
+                if (stopPtr->load(std::memory_order_relaxed)) break;
+                if (score <= alpha) { beta = (alpha + beta) / 2; alpha = std::max(score - delta, -VALUE_INF); }
+                else if (score >= beta) beta = std::min(score + delta, VALUE_INF);
+                else break;
+                delta += delta / 2;
+            }
+            if (stopPtr->load(std::memory_order_relaxed)) { aborted = true; break; }
+            Line l;
+            l.score = score;
+            l.len = ss->pvLen;
+            if (l.len) std::memcpy(l.pv, ss->pv, l.len * sizeof(Move));
+            else { l.pv[0] = bestMove; l.len = 1; }
+            taken.push_back(l.pv[0]);
+            cur.push_back(l);
+        }
+        if (aborted && !prev.empty()) break;
+        if (aborted) { if (!cur.empty()) prev = cur; break; }
+        std::stable_sort(cur.begin(), cur.end(), [](const Line& a, const Line& b) { return a.score > b.score; });
+        prev = cur;
+        bestMove = prev[0].pv[0];
+        bestScore = prev[0].score;
+        completedDepth = rootDepth;
+        if (!silent) {
+            int64_t ms = std::max<int64_t>(elapsed_ms(), 1);
+            uint64_t n = total_nodes();
+            for (int li = 0; li < int(prev.size()); li++) {
+                std::ostringstream o;
+                o << "info depth " << rootDepth << " multipv " << li + 1 << " score " << score_str(prev[li].score)
+                  << " nodes " << n << " nps " << n * 1000 / ms << " time " << ms << " pv";
+                for (int i = 0; i < prev[li].len; i++) o << " " << move_to_uci(prev[li].pv[i]);
+                std::cout << o.str() << std::endl;
+            }
+        }
+        if (softNodes && nodes.load() >= softNodes) break;
+        if (softLimit && elapsed_ms() > softLimit) break;
+    }
+    rootMoves = all;
+    if (!prev.empty()) { bestMove = prev[0].pv[0]; bestScore = prev[0].score; }
 }
 
 // ---------------- Global control ----------------

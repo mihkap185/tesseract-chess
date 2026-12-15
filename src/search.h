@@ -63,6 +63,7 @@ struct SearchThread {
 
     void clear();
     void search_root();
+    void search_root_multi(Stack* ss, int maxDepth);
     int search(Stack* ss, int alpha, int beta, int depth, bool cutNode, bool pvNode);
     int qsearch(Stack* ss, int alpha, int beta, bool pvNode);
     int eval_corrected(int raw) const;
@@ -75,6 +76,7 @@ extern int moveOverhead;
 extern int skillLevel;       // 1..9 = weaker web levels, 0 or 10 = full strength
 extern int evalNoise;        // weaker play: +-evalNoise cp of hashed noise on static evals (0 = off)
 extern uint64_t noiseSeed;
+extern int multiPV;           // number of root lines to report (1 = normal search)
 extern bool silent;
 void init();
 void set_threads(int n);

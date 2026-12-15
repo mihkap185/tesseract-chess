@@ -60,6 +60,7 @@ bool UCI::command(const std::string& line) {
         std::cout << "id name Tesseract 1.0\nid author Mihir (AI-built with Claude)\n"
                   << "option name Hash type spin default 64 min 1 max 32768\n"
                   << "option name Threads type spin default 1 min 1 max 64\n"
+                  << "option name MultiPV type spin default 1 min 1 max 5\n"
                   << "option name Move Overhead type spin default 30 min 0 max 5000\n"
                   << "option name EvalFile type string default <embedded>\n"
                   << "option name UseNNUE type check default true\n"
@@ -86,6 +87,7 @@ bool UCI::command(const std::string& line) {
             else std::cout << "info string failed to load net " << value << std::endl;
             pos.set_fen(pos.fen());
         } else if (name == "WebLevel") { Search::wait(); Search::skillLevel = num(0, 10); if (Search::skillLevel == 0 || Search::skillLevel == 10) Search::evalNoise = 0; }
+        else if (name == "MultiPV") { Search::wait(); Search::multiPV = num(1, 5); }
         else if (name == "EvalNoise") { Search::wait(); Search::evalNoise = num(0, 1000); }
         else if (name == "NoiseSeed") { Search::wait(); Search::noiseSeed = 0x9E3779B97F4A7C15ULL ^ uint64_t(num(0, 2000000000)); }
         else if (name == "UseNNUE") {
