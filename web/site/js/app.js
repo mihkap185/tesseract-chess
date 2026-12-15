@@ -49,7 +49,7 @@ const els = {
 const SAVE_KEY = 'tesseract.v1';
 const saved = (() => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch { return {}; } })();
 const settings = {
-  level: saved.level ?? 4, side: saved.side ?? 'w', theme: saved.theme ?? 'slate', set: saved.set ?? 'cburnett',
+  level: saved.level ?? 10, side: saved.side ?? 'w', theme: saved.theme ?? 'slate', set: saved.set ?? 'cburnett',
   coords: saved.coords ?? true, sound: saved.sound ?? true, showEval: saved.showEval ?? false,
   ideas: saved.showIdeas ?? false, lines: saved.lines ?? 3, strength: saved.ideaStrength ?? 'full', aStrength: saved.aStrength ?? 'full',
   opp: saved.opp ?? 'engine', tc: saved.tc ?? '0', pr: saved.pr ?? 1200, prn: saved.prn ?? 0,
