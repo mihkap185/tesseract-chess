@@ -114,6 +114,7 @@ function toSan(before, uci, after) {
   const pos = parseFen(before.fen);
   const from = uci.slice(0, 2), to = uci.slice(2, 4), promo = uci[4];
   const pc = pos.board[from];
+  if (!pc) return uci; // malformed input: show the raw move instead of crashing
   const type = pc[1];
   let san;
   if (type === 'K' && Math.abs(FILES.indexOf(from[0]) - FILES.indexOf(to[0])) === 2) {
@@ -1497,8 +1498,9 @@ function readHash() {
   history.replaceState(null, '', location.pathname + location.search);
   if (q.has('puzzle')) { pz.wantId = Math.max(0, (parseInt(q.get('puzzle'), 10) || 1) - 1); setMode('puzzle'); return true; }
   if (!q.has('fen') && !q.has('moves')) return false;
-  const start = q.has('fen') ? q.get('fen').replace(/_/g, ' ') : null;
-  if (start && !rules(start, []).ok) return false;
+  let start = q.has('fen') ? q.get('fen').replace(/_/g, ' ').trim() : null;
+  if (start === 'startpos' || start === START) start = null;
+  if (start && (start.split(' ').length < 4 || start.split('/').length !== 8 || !rules(start, []).ok)) return false;
   const moves = [];
   for (const m of (q.get('moves') || '').split('.').filter(Boolean)) {
     if (!rules(start, moves).moves.includes(m)) break;
