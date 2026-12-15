@@ -313,3 +313,8 @@ html.js .rv.in { opacity: 1; transform: none; }
 .evalbar b.b { top: 4px; bottom: auto; color: #e9edf2; }
 .evalbar.flipped b { top: 4px; bottom: auto; }
 .evalbar.flipped b.b { top: auto; bottom: 4px; }
+.quick.four { grid-template-columns: repeat(2, 1fr); }
+#ideas-toggle[aria-pressed="true"] { background: var(--accent); color: #fff; box-shadow: none; }
+.ideas-off { margin-left: 10px; font-size: 12px; color: var(--ink-muted); text-decoration: underline; text-underline-offset: 3px; }
+.ideas-off:hover { color: #fff; }
+.ideas-off[hidden] { display: none; }
