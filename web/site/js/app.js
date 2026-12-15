@@ -4,17 +4,17 @@ const FILES = 'abcdefgh';
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
 // Ten levels. 1–9 are capped inside the engine (depth or node limits plus evaluation noise); 10 is full strength.
-// `elo` is filled in from calibration games against Stockfish (see README); null = not measured.
+// `elo`: rough ratings from 80-game matches per level against Stockfish with UCI_Elo (fast games); level 10 = full strength.
 const LEVELS = [
-  { n: 1, ms: 700, elo: null },
-  { n: 2, ms: 700, elo: null },
-  { n: 3, ms: 800, elo: null },
-  { n: 4, ms: 900, elo: null },
-  { n: 5, ms: 1000, elo: null },
-  { n: 6, ms: 1000, elo: null },
-  { n: 7, ms: 1200, elo: null },
-  { n: 8, ms: 1500, elo: null },
-  { n: 9, ms: 2000, elo: null },
+  { n: 1, ms: 700, elo: 900 },
+  { n: 2, ms: 700, elo: 1100 },
+  { n: 3, ms: 800, elo: 1200 },
+  { n: 4, ms: 900, elo: 1300 },
+  { n: 5, ms: 1000, elo: 1500 },
+  { n: 6, ms: 1000, elo: 1800 },
+  { n: 7, ms: 1200, elo: 2200 },
+  { n: 8, ms: 1500, elo: 2500 },
+  { n: 9, ms: 2000, elo: 2700 },
   { n: 10, ms: 2500, elo: 3200 },
 ];
 

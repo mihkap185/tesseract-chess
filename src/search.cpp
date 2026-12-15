@@ -777,9 +777,9 @@ void Search::start(const Position& pos, const Limits& lim) {
     limits = lim;
     if (skillLevel >= 1 && skillLevel <= 9) {
         // weaker levels for casual play: shallow searches plus eval noise (level 10 / 0 = full strength)
-        static const int depthCap[10] = {0, 1, 1, 2, 3, 4, 5, 7, 64, 64};
-        static const uint64_t nodeCap[10] = {0, 0, 0, 0, 0, 0, 0, 0, 30000, 200000};
-        static const int noise[10] = {0, 400, 250, 180, 120, 80, 50, 30, 15, 0};
+        static const int depthCap[10] = {0, 1, 1, 2, 3, 4, 6, 7, 9, 64};
+        static const uint64_t nodeCap[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 30000};
+        static const int noise[10] = {0, 400, 250, 180, 120, 80, 30, 30, 15, 15};
         limits.depth = limits.depth ? std::min(limits.depth, depthCap[skillLevel]) : depthCap[skillLevel];
         if (nodeCap[skillLevel]) limits.nodes = limits.nodes ? std::min<uint64_t>(limits.nodes, nodeCap[skillLevel]) : nodeCap[skillLevel];
         evalNoise = noise[skillLevel];
