@@ -75,7 +75,9 @@ const PZ_KEY = 'tesseract.pz';
 const pzSeen = (() => { try { return new Set(JSON.parse(localStorage.getItem(PZ_KEY)) || []); } catch { return new Set(); } })();
 let mode = ['play', 'analysis', 'editor', 'puzzle'].includes(saved.mode) ? saved.mode : 'play';
 let flipped = false;
+let resetting = false; // set by Reset everything so nothing saves again before the reload
 const persist = () => {
+  if (resetting) return;
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({ ...settings, ideaStrength: settings.strength, strength: undefined, showIdeas: settings.ideas, ideas: undefined, game: { ...game, _sans: undefined }, ana, mode: mode === 'editor' ? 'play' : mode }));
   } catch { /* private mode or full */ }
@@ -970,6 +972,7 @@ function ratePuzzle(win) {
   settings.prn++;
   pz.delta = delta;
   pzSeen.add(pz.cur.id);
+  if (resetting) return;
   try { localStorage.setItem(PZ_KEY, JSON.stringify([...pzSeen].slice(-3000))); } catch { /* ignore */ }
   persist();
 }
@@ -1570,3 +1573,12 @@ window.addEventListener('hashchange', () => { if (rulesMod) readHash(); });
 startWorker();
 startIdeasWorker();
 setInterval(() => { levelLabel(); if (mode === 'play') $('tc-out').textContent = tcName(settings.tc) + (game.moves.length && !game.result && settings.tc !== (game.tc ? `${game.tc.base / 60000}+${game.tc.inc / 1000}` : '0') ? ' · next game' : ''); }, 1000);
+
+// Reset everything: forget all saved settings, the game, analysis and puzzle progress, then reload
+$('reset-all').onclick = () => {
+  const ok = confirm('Reset everything?\n\nThis clears your puzzle rating and solved puzzles, the current game and analysis, and all settings (level, time control, board, pieces, sounds). It cannot be undone.');
+  if (!ok) return;
+  resetting = true;
+  try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(PZ_KEY); } catch { /* ignore */ }
+  location.replace(location.pathname);
+};

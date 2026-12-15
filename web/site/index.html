@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500&family=Newsreader:ital,opsz,wght@1,6..72,400&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/site.css?v=10" />
+  <link rel="stylesheet" href="/css/site.css?v=11" />
 </head>
 <body>
   <header class="nav">
@@ -77,6 +77,10 @@
               <div class="field"><span class="label">Pieces</span><div class="pieceset" id="sets"></div></div>
               <label class="check"><input type="checkbox" id="coords" checked /> Show coordinates</label>
               <label class="check"><input type="checkbox" id="sound" checked /> Move sounds</label>
+              <div class="reset-row">
+                <button type="button" id="reset-all"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5"/></svg>Reset everything</button>
+                <p class="pane-note">Puzzle rating, current game, level, time control, board and pieces all go back to the defaults.</p>
+              </div>
             </div>
           </details>
 
@@ -342,7 +346,7 @@
   </footer>
 
   <script src="/engine/tesseract.js"></script>
-  <script type="module" src="/js/app.js?v=15"></script>
+  <script type="module" src="/js/app.js?v=16"></script>
   <script type="module" src="/js/pictures.js"></script>
 </body>
 </html>
