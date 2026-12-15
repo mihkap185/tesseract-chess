@@ -225,7 +225,7 @@ function requestIdeas() {
   if (!ideasVisible()) { ideas.want = null; return; }
   const v = view();
   const want = posCmd(v.start, v.moves) + '|' + settings.lines + '|' + ideasLevel() + '|' + mode;
-  if (want === ideas.want) return;
+  if (want === ideas.want) { renderIdeas(); return; }
   ideas.want = want;
   ideas.start = v.start; ideas.moves = v.moves.slice(); ideas.fen = fenOf(v.start, v.moves);
   ideas.lines = []; ideas.depth = 0;
@@ -285,7 +285,7 @@ function pvSan(start, moves, pv, max = 12) {
 }
 function renderIdeas() {
   const box = $('ideas');
-  if (box.hidden) return;
+  if (box.hidden || mode === 'editor') return;
   const list = $('ideas-list');
   list.innerHTML = '';
   const lvl = ideasLevel();
@@ -807,6 +807,7 @@ function setMode(m) {
   document.querySelectorAll('[data-pane]').forEach((p) => (p.hidden = p.dataset.pane !== m));
   $('moves').hidden = m === 'editor';
   $('status').hidden = m === 'editor';
+  $('ideas').hidden = !ideasVisible();
   els.evalbar.hidden = !settings.showEval || m === 'editor';
   document.querySelector('.over')?.remove();
   document.querySelector('.promo')?.remove();
