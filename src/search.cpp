@@ -13,6 +13,9 @@ namespace Search {
 std::atomic<bool> stop{false};
 Limits limits;
 int moveOverhead = 30;
+int evalNoise = 0;
+int skillLevel = 0;
+uint64_t noiseSeed = 0x9E3779B97F4A7C15ULL;
 bool silent = false;
 }  // namespace Search
 
@@ -245,6 +248,12 @@ int SearchThread::eval_corrected(int raw) const {
         corr += np * P.npCorrW / 128;
     }
     int v = raw + corr / 256;
+    if (Search::evalNoise) {
+        // deterministic per position (so TT and re-searches agree), different per game seed
+        uint64_t h = (pos.key() ^ Search::noiseSeed) * 0xD6E8FEB86659FD93ULL;
+        h ^= h >> 32;
+        v += int(h % uint64_t(2 * Search::evalNoise + 1)) - Search::evalNoise;
+    }
     return std::clamp(v, -VALUE_TB_WIN + 1, VALUE_TB_WIN - 1);
 }
 
@@ -766,6 +775,15 @@ static void compute_time(const Position& pos) {
 void Search::start(const Position& pos, const Limits& lim) {
     wait();
     limits = lim;
+    if (skillLevel >= 1 && skillLevel <= 9) {
+        // weaker levels for casual play: shallow searches plus eval noise (level 10 / 0 = full strength)
+        static const int depthCap[10] = {0, 1, 1, 2, 3, 4, 5, 7, 64, 64};
+        static const uint64_t nodeCap[10] = {0, 0, 0, 0, 0, 0, 0, 0, 30000, 200000};
+        static const int noise[10] = {0, 400, 250, 180, 120, 80, 50, 30, 15, 0};
+        limits.depth = limits.depth ? std::min(limits.depth, depthCap[skillLevel]) : depthCap[skillLevel];
+        if (nodeCap[skillLevel]) limits.nodes = limits.nodes ? std::min<uint64_t>(limits.nodes, nodeCap[skillLevel]) : nodeCap[skillLevel];
+        evalNoise = noise[skillLevel];
+    }
     stop = false;
     startTime = Clock::now();
     compute_time(pos);
@@ -790,6 +808,11 @@ void Search::start(const Position& pos, const Limits& lim) {
             }
         });
     }
+#ifdef __EMSCRIPTEN__
+    // browser build: no threads, search runs on the caller (a Web Worker)
+    jobs[0]();
+    return;
+#endif
     for (size_t i = 0; i < jobs.size(); i++) {
         pthread_attr_t attr;
         pthread_attr_init(&attr);

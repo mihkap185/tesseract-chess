@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <script>document.documentElement.classList.add('js');</script>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tesseract – play a 3200-rated chess engine in your browser</title>
+  <meta name="description" content="Tesseract is an open-source UCI chess engine with a neural-network evaluation. Play it in your browser at ten levels, or download it for Windows and Linux." />
+  <meta name="theme-color" content="#000000" />
+  <link rel="icon" href="/img/favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href="/img/favicon-32.png" sizes="32x32" type="image/png" />
+  <link rel="apple-touch-icon" href="/img/apple-touch-icon.png" />
+  <link rel="manifest" href="/site.webmanifest" />
+  <meta property="og:title" content="Tesseract – a chess engine you can play in your browser" />
+  <meta property="og:description" content="Open-source chess engine, about 3200 strength, ten levels, runs entirely in your browser." />
+  <meta property="og:type" content="website" />
+  <meta property="og:image" content="/img/og.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500&family=Newsreader:ital,opsz,wght@1,6..72,400&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/site.css?v=2" />
+</head>
+<body>
+  <header class="nav">
+    <div class="wrap">
+      <div class="nav-left">
+        <a class="brand" href="/" aria-label="Tesseract home">
+          <svg viewBox="0 0 120 120" aria-hidden="true" shape-rendering="crispEdges"><path fill="currentColor" d="M50 0h10v10h-10zM50 10h20v10h-20zM40 20h40v10h-40zM30 30h60v10h-60zM20 40h20v10h-20zM50 40h50v10h-50zM10 50h100v10h-100zM0 60h110v10h-110zM0 70h30v10h-30zM50 70h60v10h-60zM50 80h60v10h-60zM40 90h60v10h-60zM30 100h80v10h-80zM20 110h100v10h-100z"/></svg>
+          Tesseract
+        </a>
+        <ul>
+          <li><a href="#play" aria-current="page">Play</a></li>
+          <li><a href="#engine">Engine</a></li>
+          <li><a href="#download">Download</a></li>
+        </ul>
+      </div>
+      <div class="nav-right">
+        <a class="gh" href="https://github.com/mihkap185/tesseract-chess" target="_blank" rel="noopener">GitHub</a>
+        <a class="by" href="https://mihirkapoor.pages.dev" target="_blank" rel="noopener"><span class="at">@</span>Mihir Kapoor</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- First screen: the product, working -->
+    <section class="play" id="play" aria-label="Play against Tesseract">
+      <div class="wrap">
+        <div class="board-col">
+          <div class="evalbar" id="evalbar" title="Evaluation (White at the bottom)" hidden><i></i></div>
+          <div class="board-shell">
+            <div class="board" id="board" role="grid" aria-label="Chessboard"></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="intro">
+            <h1>Play Tesseract.</h1>
+            <p class="lede">An open-source chess engine, about 3200 at full strength, running entirely in your browser. Pick a level and make a move.</p>
+          </div>
+
+          <div class="field">
+            <div class="field-head"><span class="label" id="lvl-label">Level</span><output id="lvl-out" for="levels"></output></div>
+            <div class="levels" id="levels" role="group" aria-labelledby="lvl-label"></div>
+          </div>
+
+          <div class="field">
+            <span class="label" id="side-label">Play as</span>
+            <div class="seg" id="side" role="group" aria-labelledby="side-label">
+              <button type="button" data-side="w">White</button>
+              <button type="button" data-side="r">Random</button>
+              <button type="button" data-side="b">Black</button>
+            </div>
+          </div>
+
+          <div class="actions">
+            <button type="button" class="pill pill-light" id="new">New game</button>
+            <button type="button" class="pill pill-outline" id="undo">Take back</button>
+          </div>
+
+          <div class="status" id="status" aria-live="polite"><span class="live"></span><span id="status-text">Loading engine…</span></div>
+
+          <div class="moves" id="moves" aria-label="Moves"><ol id="movelist"></ol><p class="empty" id="moves-empty">No moves yet.</p></div>
+
+          <div class="tools">
+            <button type="button" id="flip">Flip board</button>
+            <button type="button" id="resign">Resign</button>
+            <button type="button" id="copy-pgn">Copy PGN</button>
+            <label class="check"><input type="checkbox" id="show-eval" /> Show evaluation</label>
+          </div>
+
+          <details class="style" id="style">
+            <summary>Board and pieces</summary>
+            <div class="style-body">
+              <div class="field"><span class="label">Board</span><div class="swatches" id="themes"></div></div>
+              <div class="field"><span class="label">Pieces</span><div class="pieceset" id="sets"></div></div>
+              <label class="check"><input type="checkbox" id="coords" checked /> Show coordinates</label>
+              <label class="check"><input type="checkbox" id="sound" checked /> Move sounds</label>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <canvas class="board-edge" data-dir="down" aria-hidden="true"></canvas>
+
+    <!-- The engine -->
+    <section class="section" id="engine">
+      <div class="wrap">
+        <h2 class="h-section">Inside the engine.</h2>
+        <p class="lede-c">Every part is original: move generator, search, neural network, the trainer, and the games it learned from. Every change was kept only if it won a match against the version before it.</p>
+
+        <div class="tiles">
+          <figure class="tile" style="margin:0">
+            <canvas id="pic-knight" aria-label="Diagram: a chessboard feeding a column of hidden units and one output"></canvas>
+            <div class="tile-body">
+              <span class="label">Evaluation</span>
+              <div class="num">44M</div>
+              <p>positions of its own self-play train a (768 → 512) × 2 neural network. No Stockfish data, no borrowed nets.</p>
+            </div>
+          </figure>
+          <figure class="tile" style="margin:0">
+            <canvas id="pic-chart" aria-label="Chart: Elo gained by each tested improvement, from the hand-written evaluation to version 1.0"></canvas>
+            <div class="tile-body">
+              <span class="label">Progress</span>
+              <div class="num">+515</div>
+              <p>Elo over its first hand-written evaluation, one tested step at a time: seven nets and two tuning rounds.</p>
+            </div>
+          </figure>
+          <figure class="tile" style="margin:0">
+            <canvas id="pic-speed" aria-label="Diagram: a search tree where most branches are cut off early and one line is followed deep"></canvas>
+            <div class="tile-body">
+              <span class="label">Search</span>
+              <div class="num" id="nps-num">1.5M</div>
+              <p id="nps-text">positions per second on one core. Alpha-beta search that cuts most branches early and follows the best line deep.</p>
+            </div>
+          </figure>
+        </div>
+        <p class="foot">Self-play Elo from pentanomial SPRT matches at 8s + 0.08s. Strength estimate from 400 games against Stockfish 19 at fixed Elo levels. <a href="https://github.com/mihkap185/tesseract-chess#strength" target="_blank" rel="noopener">Method and numbers</a></p>
+      </div>
+    </section>
+
+    <section class="band" aria-label="About">
+      <div class="wrap">
+        <blockquote>
+          “Built by AI from an empty folder: bitboards first, then search, then a neural net trained on games it played against itself, until it reached about 3200.”
+          <footer>Tesseract 1.0 · AI-built (written with Claude) for <a href="https://mihirkapoor.pages.dev" target="_blank" rel="noopener">Mihir Kapoor</a></footer>
+        </blockquote>
+        <svg class="mark-big" viewBox="0 0 120 120" aria-hidden="true" id="mark-big"></svg>
+      </div>
+    </section>
+
+    <canvas class="board-edge" data-dir="down" aria-hidden="true"></canvas>
+
+    <!-- Download -->
+    <section class="section" id="download">
+      <div class="wrap">
+        <h2 class="h-section">Download.</h2>
+        <p class="lede-c">For chess GUIs like Cute Chess, Arena, Banksia or En Croissant. UCI, 1–64 threads, up to 32 GB hash. MIT license.</p>
+        <nav class="dl" aria-label="Release files">
+          <a href="https://github.com/mihkap185/tesseract-chess/releases/download/v1.0/tesseract-1.0-windows-x64-avx2.exe"><span class="name">tesseract-1.0-windows-x64-avx2.exe</span><span class="what">Windows, most CPUs</span><span class="size">2.1 MB</span><span class="circle-arrow" aria-hidden="true">↓</span></a>
+          <a href="https://github.com/mihkap185/tesseract-chess/releases/download/v1.0/tesseract-1.0-windows-x64-sse41.exe"><span class="name">tesseract-1.0-windows-x64-sse41.exe</span><span class="what">Windows, older CPUs</span><span class="size">2.1 MB</span><span class="circle-arrow" aria-hidden="true">↓</span></a>
+          <a href="https://github.com/mihkap185/tesseract-chess/releases/download/v1.0/tesseract-1.0-linux-x64-avx2"><span class="name">tesseract-1.0-linux-x64-avx2</span><span class="what">Linux, most CPUs</span><span class="size">3.6 MB</span><span class="circle-arrow" aria-hidden="true">↓</span></a>
+          <a href="https://github.com/mihkap185/tesseract-chess/releases/download/v1.0/tesseract-1.0-linux-x64-sse41"><span class="name">tesseract-1.0-linux-x64-sse41</span><span class="what">Linux, older CPUs</span><span class="size">3.6 MB</span><span class="circle-arrow" aria-hidden="true">↓</span></a>
+        </nav>
+        <div class="build"><code id="build-cmd">git clone https://github.com/mihkap185/tesseract-chess &amp;&amp; cd tesseract-chess &amp;&amp; make</code><button type="button" id="copy-build">Copy</button></div>
+      </div>
+    </section>
+  </main>
+
+  <canvas class="board-edge" data-dir="up" aria-hidden="true"></canvas>
+  <footer class="footer">
+    <div class="wrap">
+      <div class="top">
+        <div>
+          <p class="big">Made by Mihir Kapoor.</p>
+          <p class="sub">Tesseract is open source under the MIT license. See more of my work on <a href="https://mihirkapoor.pages.dev" target="_blank" rel="noopener">my portfolio</a>.</p>
+        </div>
+        <ul>
+          <li><a href="https://mihirkapoor.pages.dev" target="_blank" rel="noopener">Portfolio</a></li>
+          <li><a href="https://github.com/mihkap185/tesseract-chess" target="_blank" rel="noopener">GitHub</a></li>
+          <li><a href="#play">Play</a></li>
+        </ul>
+      </div>
+      <p class="credits">Piece sets: cburnett by Colin M.L. Burnett and merida by Armando Hernandez Marroquin (<a href="https://www.gnu.org/licenses/gpl-2.0.txt" target="_blank" rel="noopener">GPLv2+</a>), chessnut by Alexis Luengas (<a href="https://www.apache.org/licenses/LICENSE-2.0" target="_blank" rel="noopener">Apache 2.0</a>), spatial, celtic and fantasy by Maurizio Monge (MIT), pixel by RhosGFX (<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0</a>); taken from the <a href="https://github.com/lichess-org/lila" target="_blank" rel="noopener">Lichess</a> repository. Site and engine: MIT.</p>
+    </div>
+    <div class="bottom">
+      <div class="wrap"><span>© 2026 Mihir Kapoor</span><span>AI-built: written with Claude</span></div>
+    </div>
+  </footer>
+
+  <script src="/engine/tesseract.js"></script>
+  <script type="module" src="/js/app.js"></script>
+  <script type="module" src="/js/pictures.js"></script>
+</body>
+</html>

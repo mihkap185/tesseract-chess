@@ -36,6 +36,11 @@ void TranspositionTable::resize(size_t mb) {
 }
 
 void TranspositionTable::clear() {
+#ifdef __EMSCRIPTEN__
+    std::memset(table, 0, count * sizeof(TTCluster));
+    gen = 0;
+    return;
+#endif
     // parallel clear for big tables
     size_t nthreads = 4, chunk = count / nthreads;
     std::vector<std::thread> ts;

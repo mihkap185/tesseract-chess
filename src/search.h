@@ -72,6 +72,9 @@ namespace Search {
 extern std::atomic<bool> stop;
 extern Limits limits;
 extern int moveOverhead;
+extern int skillLevel;       // 1..9 = weaker web levels, 0 or 10 = full strength
+extern int evalNoise;        // weaker play: +-evalNoise cp of hashed noise on static evals (0 = off)
+extern uint64_t noiseSeed;
 extern bool silent;
 void init();
 void set_threads(int n);
