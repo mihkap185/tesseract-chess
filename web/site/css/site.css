@@ -287,12 +287,12 @@ html.js .rv.in { opacity: 1; transform: none; }
 .draw-hint { margin: -10px 0 0; font-size: 12px; color: #5b6270; }
 @media (hover: none) { .draw-hint { display: none; } }
 
-.palette { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
-.palette button { aspect-ratio: 1; background: var(--tile); display: grid; place-items: center; padding: 3px; }
+.palette { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; }
+.palette button { aspect-ratio: 1; background: var(--sq-light, #c9ced6); display: grid; place-items: center; padding: 3px; }
 .palette button img { width: 100%; height: 100%; }
-.palette button.txt { aspect-ratio: auto; grid-column: span 7; height: 30px; font-size: 13px; color: var(--ink-muted); }
-.palette button.txt + button.txt { grid-column: span 7; }
-.palette button:hover { background: #1b1f27; }
+.palette button.txt { aspect-ratio: auto; grid-column: span 3; height: 32px; font-size: 13px; color: var(--ink-muted); background: var(--tile); }
+.palette button:not(.txt):hover { filter: brightness(1.08); }
+.palette button.txt:hover { background: #1b1f27; color: #fff; }
 .palette button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--accent); color: #fff; }
 .castle { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; }
 .fen { width: 100%; height: 36px; padding: 0 10px; background: var(--tile); border: 1px solid #1b1f27; color: var(--ink-text); font-family: var(--mono); font-size: 12px; }

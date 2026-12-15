@@ -50,7 +50,7 @@ const saved = (() => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) |
 const settings = {
   level: saved.level ?? 4, side: saved.side ?? 'w', theme: saved.theme ?? 'slate', set: saved.set ?? 'cburnett',
   coords: saved.coords ?? true, sound: saved.sound ?? true, showEval: saved.showEval ?? false,
-  ideas: saved.ideas ?? false, lines: saved.lines ?? 3, strength: saved.strength ?? 'level',
+  ideas: saved.ideas ?? false, lines: saved.lines ?? 3, strength: saved.strength ?? 'level', aStrength: saved.aStrength ?? 'full',
 };
 // game: the game against Tesseract. start = FEN of a set-up position, or null for the normal start.
 const game = { start: null, moves: [], user: 'w', level: settings.level, result: null, seed: Math.floor(Math.random() * 2e9) };
@@ -217,7 +217,8 @@ function startIdeasWorker() {
   };
 }
 const ideasVisible = () => mode === 'analysis' || (mode === 'play' && settings.ideas);
-const ideasLevel = () => (settings.strength === 'full' ? 10 : mode === 'play' ? game.level : settings.level);
+const strengthSetting = () => (mode === 'analysis' ? settings.aStrength : settings.strength);
+const ideasLevel = () => (strengthSetting() === 'full' ? 10 : mode === 'play' ? game.level : settings.level);
 function requestIdeas() {
   if (!rulesMod) return;
   $('ideas').hidden = !ideasVisible();
@@ -289,7 +290,7 @@ function renderIdeas() {
   list.innerHTML = '';
   const lvl = ideasLevel();
   box.querySelector('[data-s="level"]').textContent = mode === 'play' ? `Level ${game.level} (your game)` : `Level ${settings.level}`;
-  box.querySelectorAll('#strength button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.s === settings.strength)));
+  box.querySelectorAll('#strength button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.s === strengthSetting())));
   box.querySelectorAll('#lines button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.n === settings.lines)));
   if (!rulesMod || ideas.fen === null) return;
   const r = rules(ideas.start, ideas.moves);
@@ -896,7 +897,7 @@ function buildIdeasControls() {
     b.onclick = () => { settings.lines = n; persist(); requestIdeas(); renderIdeas(); };
     box.appendChild(b);
   }
-  $('strength').querySelectorAll('button').forEach((b) => (b.onclick = () => { settings.strength = b.dataset.s; persist(); requestIdeas(); renderIdeas(); }));
+  $('strength').querySelectorAll('button').forEach((b) => (b.onclick = () => { if (mode === 'analysis') settings.aStrength = b.dataset.s; else settings.strength = b.dataset.s; persist(); requestIdeas(); renderIdeas(); }));
   $('show-ideas').checked = settings.ideas;
   $('show-ideas').onchange = () => { settings.ideas = $('show-ideas').checked; persist(); render(); };
 }
