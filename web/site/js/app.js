@@ -252,6 +252,7 @@ function onEngineLine(line) {
       thinking = false;
       if (lastInfo && mode === 'play') updateEval(lastInfo, engineColor());
       if (best && best !== '0000') play(best);
+      if (premove) setTimeout(runPremove, 60); // brief pause so the engine's move is seen
     }, game.tc ? 0 : wait);
   }
 }
@@ -575,6 +576,39 @@ const setFlip = (f) => { if (f !== flipped) { flipped = f; els.evalbar.classList
 
 const pieceSrc = (pc) => `/pieces/${settings.set}/${pc}.svg`;
 let selected = null, pendingAnim = null, shownKey = null;
+// premove: one move queued while Tesseract thinks, played the moment it replies (like Lichess)
+let premove = null; // { from, to }
+const premoving = () => mode === 'play' && vsEngine() && thinking && !game.result;
+// squares a piece could reach once the engine has moved: piece geometry only, ignoring other pieces
+function premoveDests(sq, pc) {
+  const f = FILES.indexOf(sq[0]), r = +sq[1], out = [];
+  const add = (df, dr) => { const nf = f + df, nr = r + dr; if (nf >= 0 && nf < 8 && nr >= 1 && nr <= 8) out.push(FILES[nf] + nr); };
+  const ray = (df, dr) => { for (let i = 1; i < 8; i++) add(df * i, dr * i); };
+  const t = pc[1], up = pc[0] === 'w' ? 1 : -1;
+  if (t === 'P') { add(0, up); add(-1, up); add(1, up); if (r === (up === 1 ? 2 : 7)) add(0, 2 * up); }
+  else if (t === 'N') [[1, 2], [2, 1], [2, -1], [1, -2], [-1, -2], [-2, -1], [-2, 1], [-1, 2]].forEach(([a, b]) => add(a, b));
+  else if (t === 'K') { for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) if (a || b) add(a, b); if (sq === (pc[0] === 'w' ? 'e1' : 'e8')) { add(2, 0); add(-2, 0); } }
+  else {
+    if (t !== 'B') [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([a, b]) => ray(a, b));
+    if (t !== 'R') [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([a, b]) => ray(a, b));
+  }
+  return out;
+}
+function setPremove(from, to) {
+  const pc = parseFen(rules(game.start, game.moves).fen).board[from];
+  if (!pc || pc[0] !== game.user || !premoveDests(from, pc).includes(to)) return false;
+  premove = { from, to };
+  selected = null;
+  render();
+  return true;
+}
+function runPremove() {
+  const p = premove; premove = null;
+  if (!p || mode !== 'play' || game.result || thinking || turnAt(game.start, game.moves) !== game.user) { render(); return; }
+  const legal = rules(game.start, game.moves).moves.filter((m) => m.startsWith(p.from + p.to));
+  if (!legal.length) { render(); return; } // no longer legal: dropped
+  play(legal.find((m) => m.endsWith('q')) || legal[0]); // a premoved promotion becomes a queen
+}
 
 function drawPieces(board) {
   for (const [name, el] of Object.entries(squares)) {
@@ -602,10 +636,18 @@ function render() {
   for (const [name, el] of Object.entries(squares)) {
     el.classList.toggle('last', !!last && (last.slice(0, 2) === name || last.slice(2, 4) === name));
     el.classList.toggle('sel', selected === name);
+    el.classList.toggle('pre', !!premove && mode === 'play' && (premove.from === name || premove.to === name));
     el.classList.toggle('check', r.check && pos.board[name] === pos.turn + 'K');
     el.querySelectorAll('.dot').forEach((n) => n.remove());
   }
-  if (selected) {
+  if (selected && premoving()) {
+    const spc = pos.board[selected];
+    if (spc) for (const to of premoveDests(selected, spc)) {
+      const dot = document.createElement('span');
+      dot.className = 'dot pre' + (pos.board[to] ? ' cap' : '');
+      squares[to].appendChild(dot);
+    }
+  } else if (selected) {
     for (const m of r.moves) if (m.startsWith(selected)) {
       const to = m.slice(2, 4);
       if (squares[to].querySelector('.dot')) continue;
@@ -624,7 +666,7 @@ function render() {
       requestAnimationFrame(() => requestAnimationFrame(() => { img.style.transition = ''; img.style.transform = ''; }));
     }
   }
-  els.board.classList.toggle('busy', (mode === 'play' && (thinking || !!game.result)) || (mode === 'puzzle' && pz.state !== 'solving'));
+  els.board.classList.toggle('busy', (mode === 'play' && ((thinking && !vsEngine()) || !!game.result)) || (mode === 'puzzle' && pz.state !== 'solving'));
   $('moves').hidden = mode === 'puzzle';
   if (mode !== 'puzzle') renderMoves();
   renderStatus();
@@ -890,13 +932,15 @@ function canMove(pc) {
   const v = view();
   if (mode === 'analysis') return pc[0] === turnAt(v.start, v.moves);
   if (mode === 'puzzle') return pz.state === 'solving' && !pz.busy && pc[0] === pz.color && turnAt(v.start, v.moves) === pz.color;
-  if (game.result || thinking) return false;
+  if (game.result) return false;
+  if (thinking) return vsEngine() && pc[0] === game.user;
   const turn = turnAt(game.start, game.moves);
   if (!vsEngine()) return pc[0] === turn;
   return pc[0] === game.user && turn === game.user;
 }
 
 function tryUserMove(from, to) {
+  if (premoving()) return setPremove(from, to);
   const v = view();
   const legal = rules(v.start, v.moves).moves.filter((m) => m.startsWith(from + to));
   if (!legal.length) return false;
@@ -1069,6 +1113,7 @@ els.board.addEventListener('pointerdown', (e) => {
   }
   if (e.button !== 0) return;
   if (userShapes.length) { userShapes = []; renderShapes(); }
+  if (premove) { premove = null; selected = null; render(); }
   const v = view();
   const pc = parseFen(rules(v.start, v.moves).fen).board[name];
   const mine = canMove(pc);
@@ -1262,7 +1307,7 @@ function setMode(m) {
   els.evalbar.hidden = !evalShown();
   document.querySelector('.over')?.remove();
   document.querySelector('.promo')?.remove();
-  selected = null; drawing = null; shownKey = null;
+  selected = null; drawing = null; shownKey = null; premove = null;
   resetEval();
   if (m === 'play') { setFlip(vsEngine() ? game.user === 'b' : flipped); if (lastInfo && !thinking) updateEval(lastInfo, engineColor()); }
   if (m === 'puzzle') { if (pz.cur) setFlip(pz.color === 'b'); else nextPuzzle(pz.wantId ?? null); }
@@ -1286,6 +1331,7 @@ function startFrom(start, user) {
   thinkToken++;
   if (thinking) startWorker();
   thinking = false;
+  premove = null;
   const opp = settings.opp;
   game.start = start; game.moves = []; game.user = opp === 'human' ? 'w' : user; game.level = settings.level; game.opp = opp;
   game.seed = Math.floor(Math.random() * 2e9);

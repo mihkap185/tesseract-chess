@@ -83,6 +83,9 @@ img { display: block; }
 .sq { position: relative; background: var(--sq-light); }
 .sq.dk { background: var(--sq-dark); }
 .sq.last::before, .sq.sel::before { content: ""; position: absolute; inset: 0; background: var(--sq-hi); }
+.sq.pre::after { content: ""; position: absolute; inset: 0; background: rgba(20, 30, 85, .45); pointer-events: none; z-index: 1; }
+.sq .dot.pre::before { background: rgba(20, 30, 85, .5); }
+.sq .dot.pre.cap::before { background: transparent; box-shadow: inset 0 0 0 5px rgba(20, 30, 85, .5); }
 .sq.sel::before { background: var(--sq-sel); }
 .sq.check::after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle, rgba(255,40,40,.9) 0%, rgba(255,40,40,.35) 45%, transparent 72%); }
 .sq .dot { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 2; }
