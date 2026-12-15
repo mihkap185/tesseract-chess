@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500&family=Newsreader:ital,opsz,wght@1,6..72,400&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/site.css?v=4" />
+  <link rel="stylesheet" href="/css/site.css?v=5" />
 </head>
 <body>
   <header class="nav">
@@ -46,7 +46,7 @@
     <section class="play" id="play" aria-label="Play against Tesseract">
       <div class="wrap">
         <div class="board-col">
-          <div class="evalbar" id="evalbar" title="Evaluation (White at the bottom)" hidden><i></i></div>
+          <div class="evalbar" id="evalbar" title="Evaluation (White at the bottom)" hidden><i></i><b id="eval-num">0.0</b></div>
           <div class="board-shell">
             <div class="board" id="board" role="grid" aria-label="Chessboard"></div>
             <svg class="shapes" id="shapes" viewBox="0 0 8 8" aria-hidden="true"></svg>
@@ -85,6 +85,11 @@
               <button type="button" class="pill pill-light" id="new">New game</button>
               <button type="button" class="pill pill-outline" id="undo">Take back</button>
             </div>
+            <div class="quick">
+              <button type="button" id="flip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v14M3 14l4 4 4-4M17 20V6M13 10l4-4 4 4"/></svg>Flip board</button>
+              <button type="button" id="resign" class="danger"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>Resign</button>
+              <button type="button" class="eval-toggle" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="18"/><path d="M9 13h6" /></svg>Eval bar</button>
+            </div>
           </div>
 
           <!-- Analysis -->
@@ -95,6 +100,10 @@
               <button type="button" id="nav-prev" aria-label="Previous move">&lsaquo;</button>
               <button type="button" id="nav-next" aria-label="Next move">&rsaquo;</button>
               <button type="button" id="nav-last" aria-label="Last move">&raquo;</button>
+            </div>
+            <div class="quick two">
+              <button type="button" id="a-flip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v14M3 14l4 4 4-4M17 20V6M13 10l4-4 4 4"/></svg>Flip board</button>
+              <button type="button" class="eval-toggle" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="18"/><path d="M9 13h6" /></svg>Eval bar</button>
             </div>
           </div>
 
@@ -154,16 +163,12 @@
           <div class="moves" id="moves" aria-label="Moves"><ol id="movelist"></ol><p class="empty" id="moves-empty">No moves yet.</p></div>
 
           <div class="tools" data-pane="play">
-            <button type="button" id="flip">Flip board</button>
-            <button type="button" id="resign">Resign</button>
             <button type="button" id="to-analysis">Analyze this game</button>
             <button type="button" id="copy-pgn">Copy PGN</button>
             <button type="button" id="analyze">Open in Lichess</button>
             <label class="check"><input type="checkbox" id="show-ideas" /> Show Tesseract's ideas</label>
-            <label class="check"><input type="checkbox" id="show-eval" /> Show evaluation</label>
           </div>
           <div class="tools" data-pane="analysis" hidden>
-            <button type="button" id="a-flip">Flip board</button>
             <button type="button" id="a-play">Play from here</button>
             <button type="button" id="a-edit">Edit position</button>
             <button type="button" id="a-fen">Copy FEN</button>
@@ -272,7 +277,7 @@
   </footer>
 
   <script src="/engine/tesseract.js"></script>
-  <script type="module" src="/js/app.js?v=6"></script>
+  <script type="module" src="/js/app.js?v=7"></script>
   <script type="module" src="/js/pictures.js"></script>
 </body>
 </html>

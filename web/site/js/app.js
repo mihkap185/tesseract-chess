@@ -40,7 +40,7 @@ const SETS = [
 const $ = (id) => document.getElementById(id);
 const els = {
   board: $('board'), levels: $('levels'), lvlOut: $('lvl-out'), side: $('side'), status: $('status'), statusText: $('status-text'),
-  movelist: $('movelist'), movesEmpty: $('moves-empty'), moves: $('moves'), evalbar: $('evalbar'), showEval: $('show-eval'),
+  movelist: $('movelist'), movesEmpty: $('moves-empty'), moves: $('moves'), evalbar: $('evalbar'),
   themes: $('themes'), sets: $('sets'), coords: $('coords'), sound: $('sound'),
 };
 
@@ -479,8 +479,11 @@ function updateEval(info, color) {
   const frac = 1 / (1 + Math.exp(-white / 250));
   els.evalbar.querySelector('i').style.height = (frac * 100).toFixed(1) + '%';
   els.evalbar.title = info.mate !== null ? `Mate in ${Math.abs(info.mate)}` : `${white > 0 ? '+' : ''}${(white / 100).toFixed(2)} (White's view)`;
+  const num = $('eval-num');
+  num.textContent = info.mate !== null ? `M${Math.abs(info.mate)}` : Math.abs(white / 100).toFixed(1);
+  num.className = white >= 0 ? 'w' : 'b';
 }
-const resetEval = () => { els.evalbar.querySelector('i').style.height = '50%'; };
+const resetEval = () => { els.evalbar.querySelector('i').style.height = '50%'; $('eval-num').textContent = '0.0'; $('eval-num').className = 'w'; };
 
 // ---------- shapes: arrows and circles drawn with the right mouse button, plus Tesseract's arrows ----------
 const COLORS = { g: '#15781b', r: '#b52828', b: '#1f5fd1', y: '#e69500' };
@@ -985,8 +988,13 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'Home') { nav(0); e.preventDefault(); }
   else if (e.key === 'End') { nav(ana.moves.length); e.preventDefault(); }
 });
-els.showEval.checked = settings.showEval;
-els.showEval.onchange = () => { settings.showEval = els.showEval.checked; els.evalbar.hidden = !settings.showEval || mode === 'editor'; persist(); };
+const syncEvalToggles = () => document.querySelectorAll('.eval-toggle').forEach((b) => b.setAttribute('aria-pressed', String(settings.showEval)));
+document.querySelectorAll('.eval-toggle').forEach((b) => (b.onclick = () => {
+  settings.showEval = !settings.showEval;
+  els.evalbar.hidden = !settings.showEval || mode === 'editor';
+  syncEvalToggles(); persist();
+}));
+syncEvalToggles();
 els.coords.checked = settings.coords;
 els.coords.onchange = () => { settings.coords = els.coords.checked; buildBoard(); render(); persist(); };
 els.sound.checked = settings.sound;
