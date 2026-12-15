@@ -2,6 +2,8 @@
 
 A UCI chess engine written in C++20 with an NNUE evaluation.
 
+**Play it in your browser: https://tesseract-chess.pages.dev** (ten levels, runs locally via WebAssembly).
+
 - **Author:** Mihir (USA)
 - **AI-built:** yes (written with Claude)
 - **License:** MIT
