@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500&family=Newsreader:ital,opsz,wght@1,6..72,400&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/site.css?v=6" />
+  <link rel="stylesheet" href="/css/site.css?v=8" />
 </head>
 <body>
   <header class="nav">
@@ -56,29 +56,43 @@
         <div class="panel">
           <div class="intro">
             <h1>Play Tesseract.</h1>
-            <p class="lede">An open-source chess engine, about 3200 at full strength, running entirely in your browser. Pick a level and make a move.</p>
+            <p class="lede">An open-source chess engine, about 3200 at full strength, running entirely in your browser. Play it, review your games, analyze, or solve puzzles.</p>
           </div>
 
-          <div class="seg modes" id="modes" role="tablist" aria-label="Mode">
+          <div class="seg modes four" id="modes" role="tablist" aria-label="Mode">
             <button type="button" role="tab" data-mode="play">Play</button>
             <button type="button" role="tab" data-mode="analysis">Analysis</button>
-            <button type="button" role="tab" data-mode="editor">Board editor</button>
+            <button type="button" role="tab" data-mode="puzzle">Puzzles</button>
+            <button type="button" role="tab" data-mode="editor">Editor</button>
           </div>
 
           <!-- Play -->
           <div class="pane" data-pane="play">
             <div class="field">
+              <span class="label" id="opp-label">Opponent</span>
+              <div class="seg two" id="opp" role="group" aria-labelledby="opp-label">
+                <button type="button" data-opp="engine">Tesseract</button>
+                <button type="button" data-opp="human">A friend, on this device</button>
+              </div>
+            </div>
+
+            <div class="field" id="level-field">
               <div class="field-head"><span class="label" id="lvl-label">Level</span><output id="lvl-out" for="levels"></output></div>
               <div class="levels" id="levels" role="group" aria-labelledby="lvl-label"></div>
             </div>
 
-            <div class="field">
+            <div class="field" id="side-field">
               <span class="label" id="side-label">Play as</span>
               <div class="seg" id="side" role="group" aria-labelledby="side-label">
                 <button type="button" data-side="w">White</button>
                 <button type="button" data-side="r">Random</button>
                 <button type="button" data-side="b">Black</button>
               </div>
+            </div>
+
+            <div class="field">
+              <div class="field-head"><span class="label" id="tc-label">Time</span><output id="tc-out"></output></div>
+              <div class="tcs" id="tc" role="group" aria-labelledby="tc-label"></div>
             </div>
 
             <div class="actions">
@@ -90,6 +104,11 @@
               <button type="button" id="resign" class="danger"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>Resign</button>
               <button type="button" class="eval-toggle" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="18"/><path d="M9 13h6" /></svg>Eval bar</button>
               <button type="button" id="ideas-toggle" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg>Tesseract's ideas</button>
+            </div>
+
+            <div class="clocks" id="clocks" hidden>
+              <div class="clock" data-c="w"><span></span><b>0:00</b></div>
+              <div class="clock" data-c="b"><span></span><b>0:00</b></div>
             </div>
           </div>
 
@@ -106,6 +125,34 @@
               <button type="button" id="a-flip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v14M3 14l4 4 4-4M17 20V6M13 10l4-4 4 4"/></svg>Flip board</button>
               <button type="button" class="eval-toggle" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="18"/><path d="M9 13h6" /></svg>Eval bar</button>
             </div>
+
+            <div class="actions">
+              <button type="button" class="pill pill-light" id="review-btn">Review game</button>
+              <button type="button" class="pill pill-outline" id="back-main" hidden>Back to the game</button>
+            </div>
+            <details class="import" id="import">
+              <summary>Import a game or position</summary>
+              <div class="import-body">
+                <label class="label" for="import-text">Paste a PGN (from chess.com, Lichess, anywhere) or a FEN</label>
+                <textarea id="import-text" rows="5" spellcheck="false" placeholder="1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ..."></textarea>
+                <div class="actions"><button type="button" class="pill pill-light pill-sm" id="import-go">Import</button><span class="import-msg" id="import-msg" aria-live="polite"></span></div>
+              </div>
+            </details>
+          </div>
+
+          <!-- Puzzles -->
+          <div class="pane" data-pane="puzzle" hidden>
+            <div class="pz-head">
+              <div><span class="label">Your puzzle rating</span><div class="pz-rating" id="pz-rating">1200</div></div>
+              <div class="pz-meta" id="pz-meta"></div>
+            </div>
+            <p class="pz-msg" id="pz-msg" aria-live="polite">Loading puzzles…</p>
+            <div class="quick three">
+              <button type="button" id="pz-hint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg>Hint</button>
+              <button type="button" id="pz-show"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Solution</button>
+              <button type="button" id="pz-next" class="go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>Next</button>
+            </div>
+            <p class="pane-note">Puzzles come from Tesseract's own games: one side just made a mistake, and there is one clearly best way to punish it.</p>
           </div>
 
           <!-- Board editor -->
@@ -148,6 +195,15 @@
           </div>
 
           <div class="status" id="status" aria-live="polite"><span class="live"></span><span id="status-text">Loading engine…</span></div>
+          <p class="opening" id="opening"></p>
+
+          <div class="review" id="review" hidden>
+            <div class="review-head"><span class="label">Game review</span><span class="review-prog" id="review-prog"></span></div>
+            <div class="review-bar" id="review-bar"><i></i></div>
+            <div class="review-sides" id="review-sides"></div>
+            <svg class="graph" id="graph" viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label="Evaluation through the game"></svg>
+            <p class="review-note" id="review-note"></p>
+          </div>
 
           <div class="ideas" id="ideas" hidden>
             <div class="ideas-head">
@@ -165,14 +221,22 @@
 
           <div class="tools" data-pane="play">
             <button type="button" id="to-analysis">Analyze this game</button>
+            <button type="button" id="to-review">Review this game</button>
             <button type="button" id="copy-pgn">Copy PGN</button>
+            <button type="button" id="share-game">Copy link</button>
             <button type="button" id="analyze">Open in Lichess</button>
           </div>
           <div class="tools" data-pane="analysis" hidden>
             <button type="button" id="a-play">Play from here</button>
             <button type="button" id="a-edit">Edit position</button>
             <button type="button" id="a-fen">Copy FEN</button>
+            <button type="button" id="a-pgn">Copy PGN</button>
+            <button type="button" id="a-share">Copy link</button>
             <button type="button" id="a-lichess">Open in Lichess</button>
+          </div>
+          <div class="tools" data-pane="puzzle" hidden>
+            <button type="button" id="pz-analyze">Analyze this position</button>
+            <button type="button" id="pz-share">Copy link to this puzzle</button>
           </div>
           <p class="draw-hint">Right-click a square to circle it, right-drag to draw an arrow. Shift for red, Alt for blue, both for yellow.</p>
 
@@ -269,7 +333,7 @@
           <li><a href="#play">Play</a></li>
         </ul>
       </div>
-      <p class="credits">Piece sets: cburnett by Colin M.L. Burnett and merida by Armando Hernandez Marroquin (<a href="https://www.gnu.org/licenses/gpl-2.0.txt" target="_blank" rel="noopener">GPLv2+</a>), chessnut by Alexis Luengas (<a href="https://www.apache.org/licenses/LICENSE-2.0" target="_blank" rel="noopener">Apache 2.0</a>), spatial, celtic and fantasy by Maurizio Monge (MIT), pixel by RhosGFX (<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0</a>); taken from the <a href="https://github.com/lichess-org/lila" target="_blank" rel="noopener">Lichess</a> repository. Site and engine: MIT.</p>
+      <p class="credits">Piece sets: cburnett by Colin M.L. Burnett and merida by Armando Hernandez Marroquin (<a href="https://www.gnu.org/licenses/gpl-2.0.txt" target="_blank" rel="noopener">GPLv2+</a>), chessnut by Alexis Luengas (<a href="https://www.apache.org/licenses/LICENSE-2.0" target="_blank" rel="noopener">Apache 2.0</a>), spatial, celtic and fantasy by Maurizio Monge (MIT), pixel by RhosGFX (<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0</a>); taken from the <a href="https://github.com/lichess-org/lila" target="_blank" rel="noopener">Lichess</a> repository. Opening names: the <a href="https://github.com/lichess-org/chess-openings" target="_blank" rel="noopener">Lichess opening list</a> (CC0). Puzzles: made from Tesseract's own games. Site and engine: MIT.</p>
     </div>
     <div class="bottom">
       <div class="wrap"><span>© 2026 Mihir Kapoor</span><span>AI-built: written with Claude</span></div>
@@ -277,7 +341,7 @@
   </footer>
 
   <script src="/engine/tesseract.js"></script>
-  <script type="module" src="/js/app.js?v=9"></script>
+  <script type="module" src="/js/app.js?v=11"></script>
   <script type="module" src="/js/pictures.js"></script>
 </body>
 </html>

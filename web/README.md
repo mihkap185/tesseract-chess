@@ -10,4 +10,10 @@ Static site (no build step) where people play Tesseract in the browser. Deployed
 
 Levels 1–9 use the engine's hidden `WebLevel` option (depth/node caps plus evaluation noise); level 10 is full strength.
 
+Features: play Tesseract (10 levels, clocks) or a friend on the same device; analysis board with Tesseract's top 1–5
+lines (engine `MultiPV`); game review (every position scored at full strength, accuracy, inaccuracies/mistakes/blunders,
+evaluation graph); PGN/FEN import; board editor; puzzles from Tesseract's own games with a puzzle rating; opening names;
+share links (`/#fen=...&moves=e2e4.e7e5&ply=2`, `/#puzzle=12`); right-click arrows and circles.
+The engine runs in up to three Web Workers: the game, Tesseract's ideas, and game review.
+
 Local preview: `cd web/site && python3 -m http.server 8765`.

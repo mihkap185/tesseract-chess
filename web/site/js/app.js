@@ -44,6 +44,7 @@ const els = {
   themes: $('themes'), sets: $('sets'), coords: $('coords'), sound: $('sound'),
 };
 
+
 // ---------- settings + saved state ----------
 const SAVE_KEY = 'tesseract.v1';
 const saved = (() => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch { return {}; } })();
@@ -51,19 +52,33 @@ const settings = {
   level: saved.level ?? 4, side: saved.side ?? 'w', theme: saved.theme ?? 'slate', set: saved.set ?? 'cburnett',
   coords: saved.coords ?? true, sound: saved.sound ?? true, showEval: saved.showEval ?? false,
   ideas: saved.showIdeas ?? false, lines: saved.lines ?? 3, strength: saved.ideaStrength ?? 'full', aStrength: saved.aStrength ?? 'full',
+  opp: saved.opp ?? 'engine', tc: saved.tc ?? '0', pr: saved.pr ?? 1200, prn: saved.prn ?? 0,
 };
-// game: the game against Tesseract. start = FEN of a set-up position, or null for the normal start.
-const game = { start: null, moves: [], user: 'w', level: settings.level, result: null, seed: Math.floor(Math.random() * 2e9) };
+const TCS = ['0', '1+0', '3+2', '5+0', '10+0', '10+5', '15+10', '30+0'];
+const tcOf = (id) => { if (id === '0') return null; const [m, i] = id.split('+').map(Number); return { base: m * 60000, inc: i * 1000 }; };
+const tcName = (id) => (id === '0' ? 'Unlimited' : `${id.split('+')[0]} min + ${id.split('+')[1]} s`);
+
+// game: the current game. start = FEN of a set-up position, or null for the normal start.
+// opp: 'engine' (against Tesseract) or 'human' (two people on this device). clock: ms left; tc: null = untimed.
+const game = { start: null, moves: [], user: 'w', level: settings.level, result: null, seed: Math.floor(Math.random() * 2e9), opp: 'engine', tc: null, clock: null };
 if (saved.game && Array.isArray(saved.game.moves)) Object.assign(game, saved.game);
-// ana: the analysis board. ply = how many of its moves are on the board.
-const ana = { start: null, moves: [], ply: 0 };
+game.turnStart = Date.now(); // time away from the page is not charged
+// ana: the analysis board. main = the game being studied (the reviewed line); moves = the line on the board
+// (the game, or a side line that left it); ply = how many of `moves` are on the board.
+const ana = { start: null, main: [], moves: [], ply: 0, review: null };
 if (saved.ana && Array.isArray(saved.ana.moves)) Object.assign(ana, saved.ana);
-// ed: the board editor
+if (!Array.isArray(ana.main)) ana.main = [];
 const ed = { board: {}, turn: 'w', castling: 'KQkq', tool: 'wP' };
-let mode = ['play', 'analysis', 'editor'].includes(saved.mode) ? saved.mode : 'play';
+// pz: puzzles
+const pz = { list: null, cur: null, idx: -1, moves: [], state: 'idle', failed: false, hint: false, busy: false };
+const PZ_KEY = 'tesseract.pz';
+const pzSeen = (() => { try { return new Set(JSON.parse(localStorage.getItem(PZ_KEY)) || []); } catch { return new Set(); } })();
+let mode = ['play', 'analysis', 'editor', 'puzzle'].includes(saved.mode) ? saved.mode : 'play';
 let flipped = false;
 const persist = () => {
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ ...settings, ideaStrength: settings.strength, strength: undefined, showIdeas: settings.ideas, ideas: undefined, game, ana, mode: mode === 'editor' ? 'play' : mode })); } catch { /* private mode */ }
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ ...settings, ideaStrength: settings.strength, strength: undefined, showIdeas: settings.ideas, ideas: undefined, game: { ...game, _sans: undefined }, ana, mode: mode === 'editor' ? 'play' : mode }));
+  } catch { /* private mode or full */ }
 };
 
 // ---------- rules (a second engine instance on the main thread, used only for move generation) ----------
@@ -80,6 +95,7 @@ function rules(start, moves) {
 }
 const fenOf = (start, moves) => (rulesMod ? rules(start, moves).fen : start || START);
 const turnAt = (start, moves) => fenOf(start, moves).split(' ')[1];
+const sameLine = (a, b, n) => { for (let i = 0; i < n; i++) if (a[i] !== b[i]) return false; return true; };
 
 function parseFen(fen) {
   const [placement, turn, castling, ep, half, full] = fen.split(' ');
@@ -117,21 +133,29 @@ function toSan(before, uci, after) {
       san = type + dis + (capture ? 'x' : '') + to;
     }
   }
-  if (after.check) san += after.moves.length ? '+' : '#';
+  if (after && after.check) san += after.moves.length ? '+' : '#';
   return san;
 }
-const sanList = (start, moves) => moves.map((m, i) => toSan(rules(start, moves.slice(0, i)), m, rules(start, moves.slice(0, i + 1))));
+const sanAt = (start, moves, i) => toSan(rules(start, moves.slice(0, i)), moves[i], rules(start, moves.slice(0, i + 1)));
+const sanList = (start, moves) => moves.map((m, i) => sanAt(start, moves, i));
 
 // "1. e4 e5 2. Nf3" (or "3... Nf6" when the position starts with Black to move)
 function numbered(fen, sans) {
   const p = parseFen(fen);
-  let n = p.full, black = p.turn === 'b', out = [];
+  let n = p.full, black = p.turn === 'b';
+  const out = [];
   sans.forEach((s, i) => {
     if (!black) out.push(`${n}. ${s}`);
     else { out.push(i === 0 ? `${n}... ${s}` : s); n++; }
     black = !black;
   });
   return out.join(' ');
+}
+// label of move i in a line: "12." or "12..."
+function moveNo(start, i) {
+  const p = parseFen(start || START);
+  const k = i + (p.turn === 'b' ? 1 : 0);
+  return `${p.full + Math.floor(k / 2)}${k % 2 === 0 ? '.' : '...'}`;
 }
 
 function outcome(start, moves) {
@@ -148,8 +172,48 @@ function outcome(start, moves) {
   return null;
 }
 
+// ---------- PGN / FEN reading ----------
+function readGame(text) {
+  text = text.trim();
+  if (!text) return { error: 'Paste a PGN or a FEN first.' };
+  // a bare FEN
+  if (/^[pnbrqkPNBRQK1-8]+(\/[pnbrqkPNBRQK1-8]+){7}(\s|$)/.test(text)) {
+    const f = text.split(/\s+/);
+    const fen = [f[0], f[1] || 'w', f[2] || '-', f[3] || '-', f[4] || '0', f[5] || '1'].join(' ');
+    const r = rules(fen, []);
+    return r.ok ? { start: fen === START ? null : fen, moves: [] } : { error: 'That FEN is not a legal position.' };
+  }
+  let start = null;
+  const fenTag = text.match(/\[FEN\s+"([^"]+)"\]/i);
+  if (fenTag) { start = fenTag[1].trim(); if (!rules(start, []).ok) return { error: 'The FEN in that PGN is not a legal position.' }; if (start === START) start = null; }
+  let body = text.replace(/\[[^\]]*\]/g, ' ').replace(/\{[^}]*\}/g, ' ').replace(/;[^\n]*/g, ' ');
+  let prev;
+  do { prev = body; body = body.replace(/\([^()]*\)/g, ' '); } while (body !== prev);
+  body = body.replace(/\$\d+/g, ' ').replace(/\d+\.(\.\.)?/g, ' ').replace(/(1-0|0-1|1\/2-1\/2|\*)/g, ' ');
+  const toks = body.split(/\s+/).filter(Boolean);
+  const norm = (s) => s.replace(/[+#!?]/g, '').replace(/0-0-0/g, 'O-O-O').replace(/0-0/g, 'O-O').replace(/^([a-h][18])([QRBN])$/, '$1=$2').replace(/^([a-h]x[a-h][18])([QRBN])$/, '$1=$2');
+  const moves = [];
+  for (const tok of toks) {
+    const r = rules(start, moves);
+    let mv = null;
+    if (/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(tok) && r.moves.includes(tok)) mv = tok;
+    else {
+      const want = norm(tok);
+      mv = r.moves.find((u) => toSan(r, u, null) === want) || null;
+    }
+    if (!mv) return moves.length ? { start, moves, warning: `Stopped at "${tok}" (move ${moves.length + 1}): not a legal move there.` } : { error: `Could not read "${tok}" as a move.` };
+    moves.push(mv);
+  }
+  if (!moves.length && !start) return { error: 'No moves found in that text.' };
+  return { start, moves };
+}
+
 // what is on the board right now
-const view = () => (mode === 'analysis' ? { start: ana.start, moves: ana.moves.slice(0, ana.ply) } : { start: game.start, moves: game.moves });
+function view() {
+  if (mode === 'analysis') return { start: ana.start, moves: ana.moves.slice(0, ana.ply) };
+  if (mode === 'puzzle') return pz.cur ? { start: pz.cur.fen, moves: pz.moves } : { start: null, moves: [] };
+  return { start: game.start, moves: game.moves };
+}
 
 // ---------- game engine worker ----------
 let worker = null, engineReady = false, thinking = false, thinkStart = 0, thinkToken = 0;
@@ -185,14 +249,15 @@ function onEngineLine(line) {
       thinking = false;
       if (lastInfo && mode === 'play') updateEval(lastInfo, engineColor());
       if (best && best !== '0000') play(best);
-    }, wait);
+    }, game.tc ? 0 : wait);
   }
 }
 
 const engineColor = () => (game.user === 'w' ? 'b' : 'w');
+const vsEngine = () => game.opp !== 'human';
 
 function maybeEngineMove() {
-  if (!engineReady || thinking || game.result || !rulesMod) return;
+  if (!vsEngine() || !engineReady || thinking || game.result || !rulesMod) return;
   if (turnAt(game.start, game.moves) !== engineColor()) return;
   thinking = true; thinkStart = performance.now(); thinkToken++; lastInfo = null;
   const lv = LEVELS[game.level - 1];
@@ -200,7 +265,11 @@ function maybeEngineMove() {
   send(`setoption name WebLevel value ${game.level}`);
   send(`setoption name NoiseSeed value ${game.seed}`);
   send('position ' + posCmd(game.start, game.moves));
-  send(`go movetime ${lv.ms}`);
+  if (game.tc && game.clock) {
+    const me = engineColor(), left = clockLeft(me);
+    if (game.level === 10) send(`go wtime ${Math.round(clockLeft('w'))} btime ${Math.round(clockLeft('b'))} winc ${game.tc.inc} binc ${game.tc.inc}`);
+    else send(`go movetime ${Math.max(60, Math.min(lv.ms, Math.round(left / 40 + game.tc.inc * 0.7)))}`);
+  } else send(`go movetime ${lv.ms}`);
   render();
 }
 
@@ -217,7 +286,7 @@ function startIdeasWorker() {
   };
 }
 const ideasVisible = () => mode === 'analysis' || (mode === 'play' && settings.ideas);
-const strengthSetting = () => (mode === 'analysis' ? settings.aStrength : settings.strength);
+const strengthSetting = () => (mode === 'analysis' ? settings.aStrength : vsEngine() ? settings.strength : 'full');
 const ideasLevel = () => (strengthSetting() === 'full' ? 10 : mode === 'play' ? game.level : settings.level);
 function requestIdeas() {
   if (!rulesMod) return;
@@ -230,7 +299,7 @@ function requestIdeas() {
   ideas.start = v.start; ideas.moves = v.moves.slice(); ideas.fen = fenOf(v.start, v.moves);
   ideas.lines = []; ideas.depth = 0;
   renderIdeas();
-  if (ideas.busy) startIdeasWorker(); // can't interrupt a search inside the worker: restart it
+  if (ideas.busy) startIdeasWorker(); // a search can't be interrupted inside the worker: restart it
   else runIdeas();
 }
 function runIdeas() {
@@ -285,11 +354,12 @@ function pvSan(start, moves, pv, max = 12) {
 }
 function renderIdeas() {
   const box = $('ideas');
-  if (box.hidden || mode === 'editor') return;
+  if (box.hidden || mode === 'editor' || mode === 'puzzle') return;
   const list = $('ideas-list');
   list.innerHTML = '';
   const lvl = ideasLevel();
   $('ideas-off').hidden = mode !== 'play';
+  $('strength').hidden = mode === 'play' && !vsEngine();
   box.querySelector('[data-s="level"]').textContent = mode === 'play' ? `Level ${game.level} (your game)` : `Level ${settings.level}`;
   box.querySelectorAll('#strength button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.s === strengthSetting())));
   box.querySelectorAll('#lines button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.n === settings.lines)));
@@ -318,6 +388,166 @@ function renderIdeas() {
   list.appendChild(foot);
 }
 
+// ---------- game review: every position of the game, scored by full-strength Tesseract (its own worker) ----------
+const REVIEW_MS = 300;
+const rv = { worker: null, ready: false, job: null };
+function startReviewWorker() {
+  if (rv.worker) rv.worker.terminate();
+  rv.ready = false;
+  rv.worker = new Worker('/js/engine-worker.js');
+  rv.worker.onmessage = (e) => {
+    const m = e.data;
+    if (m.type === 'ready') { rv.ready = true; rv.worker.postMessage('setoption name MultiPV value 1'); rv.worker.postMessage('setoption name WebLevel value 10'); reviewNext(); }
+    else if (m.type === 'line') onReviewLine(m.line);
+  };
+}
+const lineKey = (start, moves) => posCmd(start, moves);
+function startReview() {
+  if (!rulesMod) return;
+  ana.main = ana.moves.slice();
+  if (!ana.main.length) return;
+  const key = lineKey(ana.start, ana.main);
+  if (ana.review && ana.review.key === key && ana.review.done) { render(); return; }
+  ana.review = { key, evals: [], best: [], done: false };
+  rv.job = { key, i: 0, last: null };
+  if (!rv.worker) startReviewWorker();
+  else if (rv.ready) reviewNext();
+  render();
+}
+function reviewNext() {
+  const job = rv.job;
+  if (!job || !rv.ready || !ana.review || ana.review.key !== job.key) return;
+  const n = ana.main.length;
+  while (job.i <= n) {
+    const moves = ana.main.slice(0, job.i);
+    const r = rules(ana.start, moves);
+    if (r.moves.length) break;
+    // game over here: no search needed
+    const turn = r.fen.split(' ')[1];
+    ana.review.evals[job.i] = r.check ? (turn === 'w' ? -10000 : 10000) : 0;
+    ana.review.best[job.i] = null;
+    job.i++;
+  }
+  if (job.i > n) { ana.review.done = true; rv.job = null; persist(); render(); return; }
+  job.last = null;
+  rv.worker.postMessage('position ' + posCmd(ana.start, ana.main.slice(0, job.i)));
+  rv.worker.postMessage(`go movetime ${REVIEW_MS}`);
+  renderReview();
+}
+function onReviewLine(line) {
+  const job = rv.job;
+  if (!job) return;
+  if (line.startsWith('info depth')) job.last = parseScore(line);
+  else if (line.startsWith('bestmove')) {
+    if (!ana.review || ana.review.key !== job.key) { rv.job = null; return; }
+    const turn = turnAt(ana.start, ana.main.slice(0, job.i));
+    const s = job.last || { cp: 0, mate: null };
+    let v = s.mate !== null ? (s.mate > 0 ? 10000 - s.mate : -10000 - s.mate) : s.cp;
+    if (turn === 'b') v = -v;
+    ana.review.evals[job.i] = v;
+    ana.review.best[job.i] = line.split(' ')[1];
+    job.i++;
+    reviewNext();
+  }
+}
+// Lichess's formulas: chance of winning from an evaluation, and how accurate a move was from the drop in it
+const winPct = (cp) => 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * Math.max(-1500, Math.min(1500, cp)))) - 1);
+const CLS = { inaccuracy: { glyph: '?!', name: 'Inaccuracy' }, mistake: { glyph: '?', name: 'Mistake' }, blunder: { glyph: '??', name: 'Blunder' } };
+function reviewMoves() {
+  const r = ana.review;
+  if (!r) return [];
+  const out = [];
+  for (let i = 0; i < ana.main.length; i++) {
+    if (r.evals[i] === undefined || r.evals[i + 1] === undefined) break;
+    const color = turnAt(ana.start, ana.main.slice(0, i));
+    const sgn = color === 'w' ? 1 : -1;
+    const drop = Math.max(0, winPct(sgn * r.evals[i]) - winPct(sgn * r.evals[i + 1]));
+    const acc = Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * drop) - 3.1669 + 1));
+    const isBest = r.best[i] === ana.main[i];
+    const cls = isBest ? null : drop >= 15 ? 'blunder' : drop >= 10 ? 'mistake' : drop >= 5 ? 'inaccuracy' : null;
+    out.push({ color, drop, acc: isBest ? 100 : acc, cls, best: r.best[i] });
+  }
+  return out;
+}
+function renderReview() {
+  const box = $('review');
+  const show = mode === 'analysis' && ana.review && ana.review.key === lineKey(ana.start, ana.main);
+  box.hidden = !show;
+  if (!show) return;
+  const r = ana.review, n = ana.main.length;
+  const doneN = r.evals.filter((x) => x !== undefined).length;
+  $('review-prog').textContent = r.done ? '' : `Tesseract is checking every move · ${Math.min(doneN, n + 1)} / ${n + 1}`;
+  const bar = $('review-bar');
+  bar.hidden = r.done;
+  bar.querySelector('i').style.width = ((doneN / (n + 1)) * 100).toFixed(1) + '%';
+  const mv = reviewMoves();
+  const sides = $('review-sides');
+  sides.innerHTML = '';
+  for (const c of ['w', 'b']) {
+    const mine = mv.filter((m) => m.color === c);
+    const acc = mine.length ? mine.reduce((a, m) => a + m.acc, 0) / mine.length : null;
+    const count = (k) => mine.filter((m) => m.cls === k).length;
+    const name = game.opp === 'human' || !sameLine(game.moves, ana.main, Math.max(game.moves.length, ana.main.length)) || game.start !== ana.start ? (c === 'w' ? 'White' : 'Black') : c === game.user ? 'You' : 'Tesseract';
+    const d = document.createElement('div');
+    d.className = 'side';
+    d.innerHTML = `<span class="label">${name}</span><div class="acc">${acc === null ? '–' : acc.toFixed(1) + '%'}</div><span class="acc-l">accuracy</span>
+      <ul><li><b class="c-inaccuracy">${count('inaccuracy')}</b> inaccuracies</li><li><b class="c-mistake">${count('mistake')}</b> mistakes</li><li><b class="c-blunder">${count('blunder')}</b> blunders</li></ul>`;
+    sides.appendChild(d);
+  }
+  // graph: White's winning chances through the game
+  const g = $('graph');
+  const pts = r.evals.map((v, i) => (v === undefined ? null : [n ? (i / n) * 100 : 0, 40 - (winPct(v) / 100) * 40])).filter(Boolean);
+  let svg = '<rect x="0" y="0" width="100" height="40" fill="#2a2f39"/>';
+  if (pts.length > 1) svg += `<polygon points="0,40 ${pts.map((p) => p.map((x) => x.toFixed(2)).join(',')).join(' ')} ${pts[pts.length - 1][0].toFixed(2)},40" fill="#e9edf2"/>`;
+  svg += '<line x1="0" y1="20" x2="100" y2="20" stroke="#6b7380" stroke-width="0.3" stroke-dasharray="1 1"/>';
+  mv.forEach((m, i) => { if (m.cls) svg += `<circle cx="${(((i + 1) / n) * 100).toFixed(2)}" cy="${(40 - (winPct(r.evals[i + 1]) / 100) * 40).toFixed(2)}" r="1" class="c-${m.cls}" fill="currentColor"/>`; });
+  const onMain = sameLine(ana.moves, ana.main, ana.ply);
+  if (onMain) svg += `<line x1="${n ? ((ana.ply / n) * 100).toFixed(2) : 0}" y1="0" x2="${n ? ((ana.ply / n) * 100).toFixed(2) : 0}" y2="40" stroke="#0070ff" stroke-width="0.6"/>`;
+  g.innerHTML = svg;
+  // the note for the move just played
+  const note = $('review-note');
+  note.innerHTML = '';
+  if (onMain && ana.ply > 0 && mv[ana.ply - 1]) {
+    const i = ana.ply - 1, m = mv[i];
+    const san = sanAt(ana.start, ana.main, i);
+    const bestSan = m.best && m.best !== ana.main[i] ? toSan(rules(ana.start, ana.main.slice(0, i)), m.best, rules(ana.start, ana.main.slice(0, i).concat(m.best))) : null;
+    const head = `${moveNo(ana.start, i)} ${san}${m.cls ? CLS[m.cls].glyph : ''}`;
+    if (m.cls) {
+      note.innerHTML = `<b class="c-${m.cls}"></b> <span></span>`;
+      note.querySelector('b').textContent = `${head} ${CLS[m.cls].name}.`;
+      note.querySelector('span').textContent = bestSan ? `Best was ${bestSan}.` : '';
+      if (bestSan) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'link'; b.textContent = 'Show it';
+        b.onclick = () => { ana.ply = i; anaPlay(m.best); };
+        note.appendChild(b);
+      }
+    } else note.textContent = `${head} ${m.best === ana.main[i] ? 'Best move.' : 'Good move.'}`;
+  }
+}
+$('graph').addEventListener('click', (e) => {
+  if (!ana.main.length) return;
+  const rect = $('graph').getBoundingClientRect();
+  const ply = Math.round(((e.clientX - rect.left) / rect.width) * ana.main.length);
+  ana.moves = ana.main.slice();
+  nav(ply);
+});
+
+// ---------- opening names (Lichess's list, CC0) ----------
+let openings = null, openingsLoading = false;
+function openingName(start, moves) {
+  if (start || !moves.length) return '';
+  if (!openings) {
+    if (!openingsLoading) { openingsLoading = true; fetch('/data/openings.json').then((r) => r.json()).then((o) => { openings = o; render(); }).catch(() => {}); }
+    return '';
+  }
+  for (let i = Math.min(moves.length, 40); i >= 1; i--) {
+    const o = openings[rules(null, moves.slice(0, i)).fen.split(' ').slice(0, 4).join(' ')];
+    if (o) return `${o[0]} · ${o[1]}`;
+  }
+  return '';
+}
+
 // ---------- board rendering ----------
 const squares = {};
 function buildBoard() {
@@ -338,6 +568,7 @@ function buildBoard() {
     els.board.appendChild(el);
   }
 }
+const setFlip = (f) => { if (f !== flipped) { flipped = f; els.evalbar.classList.toggle('flipped', flipped); buildBoard(); } };
 
 const pieceSrc = (pc) => `/pieces/${settings.set}/${pc}.svg`;
 let selected = null, pendingAnim = null, shownKey = null;
@@ -390,16 +621,25 @@ function render() {
       requestAnimationFrame(() => requestAnimationFrame(() => { img.style.transition = ''; img.style.transform = ''; }));
     }
   }
-  els.board.classList.toggle('busy', mode === 'play' && (thinking || !!game.result));
-  renderMoves();
+  els.board.classList.toggle('busy', (mode === 'play' && (thinking || !!game.result)) || (mode === 'puzzle' && pz.state !== 'solving'));
+  $('moves').hidden = mode === 'puzzle';
+  if (mode !== 'puzzle') renderMoves();
   renderStatus();
+  $('opening').textContent = mode === 'puzzle' || !rulesMod ? '' : openingName(v.start, v.moves);
   requestIdeas();
   renderShapes();
+  renderReview();
+  renderClocks();
   $('undo').disabled = thinking || game.moves.length < 1 || !rulesMod;
+  $('level-field').hidden = $('side-field').hidden = !vsEngine();
   if (mode === 'analysis') {
     $('nav-first').disabled = $('nav-prev').disabled = ana.ply === 0;
     $('nav-next').disabled = $('nav-last').disabled = ana.ply >= ana.moves.length;
+    $('back-main').hidden = !(ana.review && ana.main.length && !sameLine(ana.moves, ana.main, Math.max(ana.moves.length, ana.main.length)));
+    $('review-btn').textContent = ana.review && ana.review.key === lineKey(ana.start, ana.moves) ? (ana.review.done ? 'Reviewed' : 'Reviewing…') : 'Review game';
+    $('review-btn').disabled = !ana.moves.length || (ana.review && ana.review.key === lineKey(ana.start, ana.moves));
   }
+  if (mode === 'puzzle') renderPuzzle();
 }
 
 function renderMoves() {
@@ -409,6 +649,12 @@ function renderMoves() {
   const cur = mode === 'analysis' ? ana.ply - 1 : moves.length - 1;
   const sans = sanList(start, moves);
   const p = parseFen(fenOf(start, []));
+  // review marks for moves that are still on the reviewed line
+  const marks = [];
+  if (mode === 'analysis' && ana.review && ana.review.key === lineKey(ana.start, ana.main)) {
+    const mv = reviewMoves();
+    for (let i = 0; i < mv.length && i < moves.length && moves[i] === ana.main[i]; i++) marks[i] = mv[i].cls;
+  }
   const cells = (p.turn === 'b' ? [null] : []).concat(sans);
   els.movelist.innerHTML = '';
   els.movelist.style.counterReset = 'mv ' + (p.full - 1);
@@ -420,8 +666,10 @@ function renderMoves() {
       if (cells[j] === null) span.textContent = '…';
       else if (cells[j] !== undefined) {
         span.textContent = cells[j];
+        if (marks[ply]) { span.classList.add('c-' + marks[ply]); span.textContent += CLS[marks[ply]].glyph; }
+        if (mode === 'analysis' && ana.main.length && ply < moves.length && ply >= 0 && (ply >= ana.main.length || !sameLine(moves, ana.main, ply + 1)) && ana.review) span.classList.add('side-line');
         if (ply === cur) span.classList.add('cur');
-        if (mode === 'analysis') { span.classList.add('click'); span.onclick = () => { ana.ply = ply + 1; selected = null; persist(); render(); }; }
+        if (mode === 'analysis') { span.classList.add('click'); span.onclick = () => nav(ply + 1); }
       }
       li.appendChild(span);
     }
@@ -438,20 +686,23 @@ function setStatus(text, kind) {
   els.statusText.textContent = text;
   els.status.className = 'status' + (kind ? ' ' + kind : '');
 }
-
+const colorName = (c) => (c === 'w' ? 'White' : 'Black');
+function resultText(res) {
+  if (res.winner === null) return `Draw by ${res.why}.`;
+  if (!vsEngine()) return `${colorName(res.winner)} wins by ${res.why}.`;
+  return res.winner === game.user ? `You win by ${res.why}.` : `Tesseract wins by ${res.why}.`;
+}
 function renderStatus() {
   if (!rulesMod) return setStatus('Loading engine…', '');
+  if (mode === 'puzzle') return setStatus('', '');
   if (mode === 'analysis') {
     const v = view();
     const o = outcome(v.start, v.moves);
-    if (o) return setStatus(o.winner === null ? `Draw by ${o.why}.` : `${o.winner === 'w' ? 'White' : 'Black'} wins by ${o.why}.`, '');
-    return setStatus(`${turnAt(v.start, v.moves) === 'w' ? 'White' : 'Black'} to move`, 'you');
+    if (o) return setStatus(o.winner === null ? `Draw by ${o.why}.` : `${colorName(o.winner)} wins by ${o.why}.`, '');
+    return setStatus(`${colorName(turnAt(v.start, v.moves))} to move`, 'you');
   }
-  if (game.result) {
-    const { winner, why } = game.result;
-    const msg = winner === null ? `Draw by ${why}.` : winner === game.user ? `You win by ${why}.` : `Tesseract wins by ${why}.`;
-    return setStatus(msg, '');
-  }
+  if (game.result) return setStatus(resultText(game.result), '');
+  if (!vsEngine()) return setStatus(`${colorName(turnAt(game.start, game.moves))} to move`, 'you');
   if (thinking) return setStatus(lastInfo ? `Tesseract is thinking · depth ${lastInfo.depth}` : 'Tesseract is thinking', 'thinking');
   if (!engineReady) return setStatus('Loading engine…', '');
   setStatus(turnAt(game.start, game.moves) === game.user ? 'Your move' : 'Waiting', 'you');
@@ -461,11 +712,11 @@ function showOver() {
   document.querySelector('.over')?.remove();
   if (!game.result || mode !== 'play') return;
   const { winner, why } = game.result;
-  const head = winner === null ? 'Draw.' : winner === game.user ? 'You win.' : 'Tesseract wins.';
+  const head = winner === null ? 'Draw.' : !vsEngine() ? `${colorName(winner)} wins.` : winner === game.user ? 'You win.' : 'Tesseract wins.';
   const box = document.createElement('div');
   box.className = 'over';
-  box.innerHTML = `<div><strong>${head}</strong><span>By ${why}, level ${game.level}.</span></div><div class="over-actions"><button type="button" class="pill pill-outline pill-sm" data-a="analyze">Analyze</button><button type="button" class="pill pill-light pill-sm" data-a="again">Play again</button></div>`;
-  box.querySelector('[data-a="analyze"]').onclick = analyzeGame;
+  box.innerHTML = `<div><strong>${head}</strong><span>By ${why}${vsEngine() ? `, level ${game.level}` : ''}.</span></div><div class="over-actions"><button type="button" class="pill pill-outline pill-sm" data-a="review">Review game</button><button type="button" class="pill pill-light pill-sm" data-a="again">Play again</button></div>`;
+  box.querySelector('[data-a="review"]').onclick = () => { analyzeGame(); startReview(); };
   box.querySelector('[data-a="again"]').onclick = newGame;
   els.board.parentElement.appendChild(box);
 }
@@ -485,6 +736,54 @@ function updateEval(info, color) {
   num.className = white >= 0 ? 'w' : 'b';
 }
 const resetEval = () => { els.evalbar.querySelector('i').style.height = '50%'; $('eval-num').textContent = '0.0'; $('eval-num').className = 'w'; };
+const evalShown = () => settings.showEval && (mode === 'play' || mode === 'analysis');
+
+// ---------- clocks ----------
+const clockLeft = (c) => {
+  if (!game.clock) return 0;
+  const running = !game.result && game.moves.length > 0 && turnAt(game.start, game.moves) === c;
+  return game.clock[c] - (running ? Date.now() - game.turnStart : 0);
+};
+const fmtClock = (ms) => {
+  ms = Math.max(0, ms);
+  if (ms < 10000) return (ms / 1000).toFixed(1);
+  const s = Math.ceil(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+function renderClocks() {
+  const box = $('clocks');
+  box.hidden = !(mode === 'play' && game.tc && game.clock);
+  if (box.hidden || !rulesMod) return;
+  const turn = turnAt(game.start, game.moves);
+  // the player at the bottom of the board goes second
+  const order = flipped ? ['w', 'b'] : ['b', 'w'];
+  order.forEach((c, i) => {
+    const el = box.children[i];
+    el.dataset.c = c;
+    el.querySelector('span').textContent = vsEngine() ? (c === game.user ? 'You' : 'Tesseract') : colorName(c);
+    const left = clockLeft(c);
+    el.querySelector('b').textContent = fmtClock(left);
+    el.classList.toggle('on', !game.result && turn === c && game.moves.length > 0);
+    el.classList.toggle('low', left < 20000);
+  });
+}
+function tickClocks() {
+  if (!game.tc || !game.clock || game.result || !rulesMod) return;
+  const turn = turnAt(game.start, game.moves);
+  if (game.moves.length > 0 && clockLeft(turn) <= 0) {
+    game.clock[turn] = 0;
+    const other = turn === 'w' ? 'b' : 'w';
+    game.result = { winner: other, why: 'timeout' };
+    thinkToken++;
+    if (thinking) startWorker();
+    thinking = false;
+    sound('end');
+    persist(); render(); showOver();
+    return;
+  }
+  if (mode === 'play') renderClocks();
+}
+setInterval(tickClocks, 100);
 
 // ---------- shapes: arrows and circles drawn with the right mouse button, plus Tesseract's arrows ----------
 const COLORS = { g: '#15781b', r: '#b52828', b: '#1f5fd1', y: '#e69500' };
@@ -511,7 +810,6 @@ function renderShapes() {
   const svg = $('shapes');
   if (mode === 'editor') { svg.innerHTML = ''; return; }
   let out = '';
-  // Tesseract's lines: first moves, best one strongest
   if (ideasVisible() && ideas.lines.length) {
     const v = view();
     if (ideas.start === v.start && ideas.moves.join() === v.moves.join()) {
@@ -520,9 +818,14 @@ function renderShapes() {
         const m = l.pv[0];
         if (!m || seen.has(m)) return;
         seen.add(m);
-        out = (i === 0 ? '' : out) + arrowEl(m.slice(0, 2), m.slice(2, 4), '#0070ff', i === 0 ? 0.2 : 0.13, i === 0 ? 0.85 : 0.45) + (i === 0 ? out : '');
+        const a = arrowEl(m.slice(0, 2), m.slice(2, 4), '#0070ff', i === 0 ? 0.2 : 0.13, i === 0 ? 0.85 : 0.45);
+        out = i === 0 ? out + a : a + out; // best arrow drawn last (on top)
       });
     }
+  }
+  if (mode === 'puzzle' && pz.hint && pz.state === 'solving') {
+    const m = pz.cur.moves[pz.moves.length];
+    if (m) out += circleEl(m.slice(0, 2), '#0070ff');
   }
   const all = drawing && drawing.to ? userShapes.concat([drawing]) : userShapes;
   for (const s of all) out += s.from === s.to ? circleEl(s.from, COLORS[s.color]) : arrowEl(s.from, s.to, COLORS[s.color], 0.16, 0.85);
@@ -538,8 +841,14 @@ const shapeColor = (e) => (e.shiftKey && (e.altKey || e.metaKey) ? 'y' : e.shift
 // ---------- making moves ----------
 function play(uci) {
   const before = rules(game.start, game.moves);
-  if (!before.moves.includes(uci)) return false;
+  if (!before.moves.includes(uci) || game.result) return false;
   const capture = !!parseFen(before.fen).board[uci.slice(2, 4)];
+  const mover = before.fen.split(' ')[1];
+  if (game.tc && game.clock) {
+    if (game.moves.length > 0) game.clock[mover] -= Date.now() - game.turnStart;
+    game.clock[mover] += game.tc.inc;
+    game.turnStart = Date.now();
+  }
   game.moves.push(uci);
   selected = null;
   if (mode === 'play') pendingAnim = { from: uci.slice(0, 2), to: uci.slice(2, 4) };
@@ -557,7 +866,11 @@ function anaPlay(uci) {
   const before = rules(v.start, v.moves);
   if (!before.moves.includes(uci)) return false;
   const capture = !!parseFen(before.fen).board[uci.slice(2, 4)];
-  if (ana.moves[ana.ply] !== uci) ana.moves = ana.moves.slice(0, ana.ply).concat([uci]);
+  if (ana.moves[ana.ply] !== uci) {
+    ana.moves = ana.moves.slice(0, ana.ply).concat([uci]);
+    // without a review there is no separate game line: the board's line is the game
+    if (!ana.review) ana.main = [];
+  }
   ana.ply++;
   selected = null;
   pendingAnim = { from: uci.slice(0, 2), to: uci.slice(2, 4) };
@@ -569,8 +882,13 @@ function anaPlay(uci) {
 
 function canMove(pc) {
   if (!pc || !rulesMod) return false;
-  if (mode === 'analysis') { const v = view(); return pc[0] === turnAt(v.start, v.moves); }
-  return pc[0] === game.user && turnAt(game.start, game.moves) === game.user && !thinking && !game.result;
+  const v = view();
+  if (mode === 'analysis') return pc[0] === turnAt(v.start, v.moves);
+  if (mode === 'puzzle') return pz.state === 'solving' && !pz.busy && pc[0] === pz.color && turnAt(v.start, v.moves) === pz.color;
+  if (game.result || thinking) return false;
+  const turn = turnAt(game.start, game.moves);
+  if (!vsEngine()) return pc[0] === turn;
+  return pc[0] === game.user && turn === game.user;
 }
 
 function tryUserMove(from, to) {
@@ -579,7 +897,7 @@ function tryUserMove(from, to) {
   if (!legal.length) return false;
   if (mode === 'play' && (thinking || game.result)) return false;
   const color = turnAt(v.start, v.moves);
-  const go = (m) => (mode === 'analysis' ? anaPlay(m) : play(m));
+  const go = (m) => (mode === 'analysis' ? anaPlay(m) : mode === 'puzzle' ? pzMove(m) : play(m));
   if (legal.length > 1 || legal[0].length === 5) { askPromotion(from, to, color, go); return true; }
   return go(legal[0]);
 }
@@ -600,6 +918,133 @@ function askPromotion(from, to, color, go) {
   box.onclick = (e) => { if (e.target === box) { box.remove(); selected = null; render(); } };
   els.board.parentElement.appendChild(box);
 }
+
+// ---------- puzzles ----------
+function loadPuzzles() {
+  if (pz.list || pz.loading) return;
+  pz.loading = true;
+  fetch('/data/puzzles.json').then((r) => r.json()).then((list) => {
+    pz.list = list.map(([fen, moves, rating], id) => ({ id, fen, moves: moves.split(' '), rating }));
+    pz.loading = false;
+    if (mode === 'puzzle' && !pz.cur) nextPuzzle(pz.wantId);
+  }).catch(() => { $('pz-msg').textContent = 'The puzzles could not be loaded.'; });
+}
+function nextPuzzle(id = null) {
+  if (!pz.list || !rulesMod) return loadPuzzles();
+  let p = id !== null && pz.list[id] ? pz.list[id] : null;
+  if (!p) {
+    const near = (w) => pz.list.filter((q) => !pzSeen.has(q.id) && Math.abs(q.rating - settings.pr) <= w);
+    let pool = near(150);
+    if (pool.length < 5) pool = near(350);
+    if (!pool.length) pool = pz.list.filter((q) => !pzSeen.has(q.id));
+    if (!pool.length) { pzSeen.clear(); pool = pz.list; }
+    p = pool[Math.floor(Math.random() * pool.length)];
+  }
+  pz.cur = p; pz.moves = []; pz.failed = false; pz.hint = false; pz.rated = false;
+  pz.color = parseFen(p.fen).turn === 'w' ? 'b' : 'w'; // the solver answers the mistake
+  pz.state = 'intro';
+  setFlip(pz.color === 'b');
+  selected = null;
+  render();
+  pz.busy = true;
+  setTimeout(() => {
+    if (pz.cur !== p) return;
+    pz.busy = false;
+    pz.moves.push(p.moves[0]);
+    pendingAnim = { from: p.moves[0].slice(0, 2), to: p.moves[0].slice(2, 4) };
+    pz.state = 'solving';
+    sound('move');
+    render();
+  }, 700);
+}
+function ratePuzzle(win) {
+  if (pz.rated) return;
+  pz.rated = true;
+  const exp = 1 / (1 + Math.pow(10, (pz.cur.rating - settings.pr) / 400));
+  const k = settings.prn < 20 ? 40 : 20;
+  const delta = Math.round(k * ((win ? 1 : 0) - exp));
+  settings.pr = Math.max(400, settings.pr + delta);
+  settings.prn++;
+  pz.delta = delta;
+  pzSeen.add(pz.cur.id);
+  try { localStorage.setItem(PZ_KEY, JSON.stringify([...pzSeen].slice(-3000))); } catch { /* ignore */ }
+  persist();
+}
+function pzMove(uci) {
+  const p = pz.cur;
+  const want = p.moves[pz.moves.length];
+  const before = rules(p.fen, pz.moves);
+  const after = rules(p.fen, pz.moves.concat(uci));
+  const mates = after.check && !after.moves.length;
+  selected = null;
+  if (uci !== want && !mates) {
+    pz.failed = true;
+    ratePuzzle(false);
+    pz.msg = 'Not the move. Try again, or look at the solution.';
+    sound('capture');
+    render();
+    return false;
+  }
+  pz.moves.push(uci);
+  pendingAnim = { from: uci.slice(0, 2), to: uci.slice(2, 4) };
+  sound(parseFen(before.fen).board[uci.slice(2, 4)] ? 'capture' : 'move');
+  if (mates || pz.moves.length >= p.moves.length) {
+    pz.state = 'done';
+    ratePuzzle(!pz.failed);
+    pz.msg = pz.failed ? 'Solved, after a miss.' : 'Solved!';
+    render();
+    return true;
+  }
+  pz.msg = 'Correct. Keep going.';
+  pz.busy = true;
+  render();
+  setTimeout(() => {
+    if (pz.cur !== p) return;
+    const r = p.moves[pz.moves.length];
+    pz.moves.push(r);
+    pz.busy = false;
+    pendingAnim = { from: r.slice(0, 2), to: r.slice(2, 4) };
+    sound('move');
+    render();
+  }, 450);
+  return true;
+}
+function showSolution() {
+  const p = pz.cur;
+  if (!p || pz.state !== 'solving' || pz.busy) return;
+  ratePuzzle(false);
+  pz.state = 'shown';
+  pz.msg = 'Showing the solution…';
+  const step = () => {
+    if (pz.cur !== p || pz.moves.length >= p.moves.length) { pz.msg = 'That was the solution.'; render(); return; }
+    const m = p.moves[pz.moves.length];
+    pz.moves.push(m);
+    pendingAnim = { from: m.slice(0, 2), to: m.slice(2, 4) };
+    sound('move');
+    render();
+    setTimeout(step, 650);
+  };
+  step();
+}
+function renderPuzzle() {
+  $('pz-rating').innerHTML = `${settings.pr}${pz.rated && pz.delta ? ` <small class="${pz.delta > 0 ? 'up' : 'down'}">${pz.delta > 0 ? '+' : ''}${pz.delta}</small>` : ''}`;
+  if (!pz.cur) { $('pz-msg').textContent = pz.list ? '' : 'Loading puzzles…'; $('pz-meta').textContent = ''; return; }
+  $('pz-meta').textContent = pz.rated || pz.state !== 'solving' && pz.state !== 'intro' ? `Puzzle #${pz.cur.id + 1} · rated ${pz.cur.rating}` : `Puzzle #${pz.cur.id + 1}`;
+  let msg;
+  if (pz.state === 'intro') msg = `${colorName(pz.color === 'w' ? 'b' : 'w')} is about to make a mistake…`;
+  else if (pz.state === 'solving') msg = pz.msg && pz.moves.length > 1 || pz.failed ? pz.msg : `Find the best move for ${colorName(pz.color)}.`;
+  else msg = pz.msg;
+  const el = $('pz-msg');
+  el.textContent = msg || '';
+  el.className = 'pz-msg' + (pz.state === 'done' ? (pz.failed ? '' : ' good') : pz.failed && pz.state === 'solving' ? ' bad' : '');
+  $('pz-hint').disabled = $('pz-show').disabled = pz.state !== 'solving';
+  $('pz-next').classList.toggle('ready', pz.state === 'done' || pz.state === 'shown');
+}
+$('pz-next').onclick = () => { if (pz.cur && pz.state === 'solving' && !pz.rated && pz.moves.length > 1) ratePuzzle(false); pz.msg = ''; nextPuzzle(); };
+$('pz-hint').onclick = () => { pz.hint = true; if (!pz.failed) { pz.failed = true; } renderShapes(); };
+$('pz-show').onclick = showSolution;
+$('pz-analyze').onclick = () => { if (!pz.cur) return; ana.start = pz.cur.fen; ana.moves = pz.moves.slice(); ana.main = []; ana.review = null; ana.ply = ana.moves.length; setMode('analysis'); };
+$('pz-share').onclick = () => { if (pz.cur) copyText($('pz-share'), `${location.origin}/#puzzle=${pz.cur.id + 1}`, 'Copy link to this puzzle'); };
 
 // ---------- pointer input: click-click, drag, right-button drawing, and the editor ----------
 let drag = null;
@@ -680,7 +1125,7 @@ function loadEditor(fen) {
   ed.board = p.board; ed.turn = p.turn; ed.castling = p.castling === '-' ? '' : p.castling;
 }
 function editorFen() {
-  let rows = [];
+  const rows = [];
   for (let r = 8; r >= 1; r--) {
     let row = '', empty = 0;
     for (const f of FILES) {
@@ -702,8 +1147,7 @@ function editorProblem() {
   if (pcs.some(([sq, p]) => p[1] === 'P' && (sq[1] === '1' || sq[1] === '8'))) return 'Pawns cannot stand on the first or last rank.';
   if (pcs.length > 32) return 'Too many pieces.';
   const fen = editorFen();
-  const r = rules(fen, []);
-  if (!r.ok) return 'This position is not legal.';
+  if (!rules(fen, []).ok) return 'This position is not legal.';
   const other = fen.replace(` ${ed.turn} `, ` ${ed.turn === 'w' ? 'b' : 'w'} `);
   if (rules(other, []).check) return `${ed.turn === 'w' ? 'Black' : 'White'} is in check, but it is ${ed.turn === 'w' ? "White's" : "Black's"} move.`;
   return null;
@@ -742,15 +1186,11 @@ function editorDown(e, name) {
   const pc = ed.board[name];
   if (ed.tool === 'trash') { delete ed.board[name]; return renderEditor(); }
   if (ed.tool !== 'move' && pc !== ed.tool) {
-    // place the chosen piece (a king moves instead of being duplicated)
-    if (ed.tool[1] === 'K') for (const [sq, p] of Object.entries(ed.board)) if (p === ed.tool) delete ed.board[sq];
+    if (ed.tool[1] === 'K') for (const [sq, p] of Object.entries(ed.board)) if (p === ed.tool) delete ed.board[sq]; // one king per side
     ed.board[name] = ed.tool;
     return renderEditor();
   }
   if (!pc) return;
-  if (ed.tool !== 'move' && pc === ed.tool) {
-    // second click on the same piece removes it, unless it gets dragged
-  }
   const img = squares[name].querySelector('.pc');
   if (!img) return;
   drag = { from: name, img, x: e.clientX, y: e.clientY, moved: false, removeOnClick: ed.tool !== 'move' };
@@ -783,7 +1223,7 @@ $('ed-clear').onclick = () => { ed.board = {}; ed.castling = ''; renderEditor();
 const editorStart = () => { const f = editorFen(); return f === START ? null : f; };
 $('ed-play-w').onclick = () => startFrom(editorStart(), 'w');
 $('ed-play-b').onclick = () => startFrom(editorStart(), 'b');
-$('ed-analyze').onclick = () => { ana.start = editorStart(); ana.moves = []; ana.ply = 0; setMode('analysis'); };
+$('ed-analyze').onclick = () => openAnalysis(editorStart(), [], 0);
 
 // ---------- sound (synthesised, no files) ----------
 let audio = null;
@@ -806,39 +1246,52 @@ function sound(kind) {
 // ---------- modes ----------
 function setMode(m) {
   if (m === 'editor') { const v = view(); loadEditor(rulesMod ? fenOf(v.start, v.moves) : START); }
+  const was = mode;
   mode = m;
   document.querySelectorAll('#modes button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.mode === m)));
   document.querySelectorAll('[data-pane]').forEach((p) => (p.hidden = p.dataset.pane !== m));
-  $('moves').hidden = m === 'editor';
-  $('status').hidden = m === 'editor';
+  $('moves').hidden = m === 'editor' || m === 'puzzle';
+  $('status').hidden = m === 'editor' || m === 'puzzle';
   $('ideas').hidden = !ideasVisible();
-  els.evalbar.hidden = !settings.showEval || m === 'editor';
+  els.evalbar.hidden = !evalShown();
   document.querySelector('.over')?.remove();
   document.querySelector('.promo')?.remove();
   selected = null; drawing = null; shownKey = null;
   resetEval();
-  if (m === 'play' && lastInfo && !thinking) updateEval(lastInfo, engineColor());
-  if (m === 'play' && game.result) showOver();
+  if (m === 'play') { setFlip(vsEngine() ? game.user === 'b' : flipped); if (lastInfo && !thinking) updateEval(lastInfo, engineColor()); }
+  if (m === 'puzzle') { if (pz.cur) setFlip(pz.color === 'b'); else nextPuzzle(pz.wantId ?? null); }
+  if (m === 'play' && game.result && was !== 'play') showOver();
   persist();
   render();
 }
 document.querySelectorAll('#modes button').forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
 
+function openAnalysis(start, moves, ply) {
+  ana.start = start; ana.moves = moves.slice(); ana.main = []; ana.review = null; ana.ply = ply;
+  setMode('analysis');
+}
 function analyzeGame() {
-  ana.start = game.start; ana.moves = game.moves.slice(); ana.ply = ana.moves.length;
+  const fresh = !(ana.start === game.start && sameLine(ana.main, game.moves, Math.max(ana.main.length, game.moves.length)) && ana.review);
+  if (fresh) { ana.start = game.start; ana.main = []; ana.review = null; }
+  ana.moves = game.moves.slice(); ana.ply = ana.moves.length;
   setMode('analysis');
 }
 function startFrom(start, user) {
   thinkToken++;
   if (thinking) startWorker();
   thinking = false;
-  game.start = start; game.moves = []; game.user = user; game.level = settings.level;
+  const opp = settings.opp;
+  game.start = start; game.moves = []; game.user = opp === 'human' ? 'w' : user; game.level = settings.level; game.opp = opp;
   game.seed = Math.floor(Math.random() * 2e9);
+  game.tc = tcOf(settings.tc);
+  game.clock = game.tc ? { w: game.tc.base, b: game.tc.base } : null;
+  game.turnStart = Date.now();
   game.result = rulesMod ? outcome(start, []) : null;
-  flipped = user === 'b';
+  mode = 'play';
+  flipped = opp === 'human' ? false : user === 'b';
   els.evalbar.classList.toggle('flipped', flipped);
-  if (engineReady) send('ucinewgame');
   buildBoard();
+  if (engineReady) send('ucinewgame');
   lastInfo = null;
   setMode('play');
   maybeEngineMove();
@@ -853,9 +1306,10 @@ function undo() {
   if (thinking || !game.moves.length) return;
   document.querySelector('.over')?.remove();
   game.result = null;
-  // take back to the last position where it was your move
   game.moves.pop();
-  if (turnAt(game.start, game.moves) !== game.user && game.moves.length) game.moves.pop();
+  // against Tesseract, take back to the last position where it was your move
+  if (vsEngine() && turnAt(game.start, game.moves) !== game.user && game.moves.length) game.moves.pop();
+  game.turnStart = Date.now();
   selected = null;
   persist();
   render();
@@ -884,14 +1338,39 @@ function buildLevels() {
   }
   levelLabel();
 }
-
 function buildSide() {
   els.side.querySelectorAll('button').forEach((b) => {
     b.setAttribute('aria-pressed', String(b.dataset.side === settings.side));
     b.onclick = () => { settings.side = b.dataset.side; buildSide(); persist(); };
   });
 }
-
+function buildOpp() {
+  $('opp').querySelectorAll('button').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.opp === settings.opp));
+    b.onclick = () => {
+      settings.opp = b.dataset.opp;
+      buildOpp(); persist();
+      // switching opponent starts a fresh game unless one is in progress
+      if (!game.moves.length || game.result) newGame();
+      else setStatus('The new opponent starts with your next game. Press New game to start now.', 'you');
+    };
+  });
+  $('level-field').hidden = $('side-field').hidden = settings.opp === 'human' && !(game.moves.length && !game.result && vsEngine());
+}
+function buildTc() {
+  const box = $('tc');
+  box.innerHTML = '';
+  for (const id of TCS) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = id === '0' ? '∞' : id;
+    b.setAttribute('aria-label', tcName(id));
+    b.title = tcName(id);
+    b.setAttribute('aria-pressed', String(id === settings.tc));
+    b.onclick = () => { settings.tc = id; buildTc(); persist(); if (!game.moves.length || game.result) newGame(); else setStatus('The new time control starts with your next game. Press New game to start now.', 'you'); };
+    box.appendChild(b);
+  }
+  $('tc-out').textContent = tcName(settings.tc) + (game.moves.length && !game.result && tcOf(settings.tc)?.base !== game.tc?.base ? ' · next game' : '');
+}
 function buildIdeasControls() {
   const box = $('lines');
   box.innerHTML = '';
@@ -914,7 +1393,6 @@ function applyTheme() {
   document.documentElement.style.setProperty('--sq-light', t.light);
   document.documentElement.style.setProperty('--sq-dark', t.dark);
 }
-
 function buildStyle() {
   els.themes.innerHTML = '';
   for (const t of THEMES) {
@@ -938,25 +1416,44 @@ function buildStyle() {
   }
 }
 
-const flip = () => { flipped = !flipped; els.evalbar.classList.toggle('flipped', flipped); buildBoard(); render(); };
+const flip = () => { setFlip(!flipped); render(); };
 $('new').onclick = newGame;
 $('undo').onclick = undo;
 $('flip').onclick = flip;
 $('a-flip').onclick = flip;
 $('resign').onclick = () => {
   if (game.result || !game.moves.length) return;
-  game.result = { winner: engineColor(), why: 'resignation' };
+  const loser = vsEngine() ? game.user : turnAt(game.start, game.moves);
+  game.result = { winner: loser === 'w' ? 'b' : 'w', why: 'resignation' };
   thinkToken++;
   if (thinking) startWorker();
   thinking = false;
   persist(); render(); showOver();
 };
 $('to-analysis').onclick = analyzeGame;
-const lichessFenUrl = (fen) => 'https://lichess.org/analysis/standard/' + fen.replace(/ /g, '_');
-const lichessUrl = () => {
-  if (game.start) return lichessFenUrl(fenOf(game.start, game.moves));
-  return 'https://lichess.org/analysis/pgn/' + encodeURIComponent(numbered(START, game._sans || []));
+$('to-review').onclick = () => { if (game.moves.length) { analyzeGame(); startReview(); } };
+$('review-btn').onclick = startReview;
+$('back-main').onclick = () => {
+  let k = 0;
+  while (k < ana.ply && ana.moves[k] === ana.main[k]) k++;
+  ana.moves = ana.main.slice(); ana.ply = k;
+  selected = null; persist(); render();
 };
+$('import-go').onclick = () => {
+  if (!rulesMod) return;
+  const res = readGame($('import-text').value);
+  const msg = $('import-msg');
+  if (res.error) { msg.textContent = res.error; msg.className = 'import-msg bad'; return; }
+  openAnalysis(res.start, res.moves, 0);
+  ana.ply = res.moves.length;
+  msg.textContent = res.warning || `Imported ${res.moves.length} moves.`;
+  msg.className = 'import-msg' + (res.warning ? ' bad' : '');
+  $('import').open = false;
+  persist(); render();
+};
+
+const lichessFenUrl = (fen) => 'https://lichess.org/analysis/standard/' + fen.replace(/ /g, '_');
+const lichessUrl = () => (game.start ? lichessFenUrl(fenOf(game.start, game.moves)) : 'https://lichess.org/analysis/pgn/' + encodeURIComponent(numbered(START, game._sans || [])));
 $('analyze').onclick = () => window.open(lichessUrl(), '_blank', 'noopener');
 $('a-lichess').onclick = () => { const v = view(); window.open(lichessFenUrl(fenOf(v.start, v.moves)), '_blank', 'noopener'); };
 async function copyText(btn, text, label) {
@@ -970,15 +1467,48 @@ $('a-play').onclick = () => {
   startFrom(fen === START ? null : fen, turnAt(v.start, v.moves));
 };
 $('a-edit').onclick = () => setMode('editor');
-$('copy-pgn').onclick = () => {
-  const res = !game.result ? '*' : game.result.winner === 'w' ? '1-0' : game.result.winner === 'b' ? '0-1' : '1/2-1/2';
+function pgnText(start, moves, white, black, res) {
   const d = new Date();
   const date = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
-  const me = 'You', eng = `Tesseract 1.0 (level ${game.level})`;
-  const setup = game.start ? `[SetUp "1"]\n[FEN "${game.start}"]\n` : '';
-  const pgn = `[Event "Casual game"]\n[Site "tesseract-chess.pages.dev"]\n[Date "${date}"]\n[White "${game.user === 'w' ? me : eng}"]\n[Black "${game.user === 'b' ? me : eng}"]\n[Result "${res}"]\n${setup}\n${numbered(game.start || START, game._sans || [])} ${res}\n`;
-  copyText($('copy-pgn'), pgn, 'Copy PGN');
+  const setup = start ? `[SetUp "1"]\n[FEN "${start}"]\n` : '';
+  return `[Event "Casual game"]\n[Site "tesseract-chess.pages.dev"]\n[Date "${date}"]\n[White "${white}"]\n[Black "${black}"]\n[Result "${res}"]\n${setup}\n${numbered(start || START, sanList(start, moves))} ${res}\n`;
+}
+const resultCode = (r) => (!r ? '*' : r.winner === 'w' ? '1-0' : r.winner === 'b' ? '0-1' : '1/2-1/2');
+$('copy-pgn').onclick = () => {
+  const eng = `Tesseract 1.0 (level ${game.level})`;
+  const w = !vsEngine() ? 'White' : game.user === 'w' ? 'You' : eng, b = !vsEngine() ? 'Black' : game.user === 'b' ? 'You' : eng;
+  copyText($('copy-pgn'), pgnText(game.start, game.moves, w, b, resultCode(game.result)), 'Copy PGN');
 };
+$('a-pgn').onclick = () => copyText($('a-pgn'), pgnText(ana.start, ana.moves, '?', '?', '*'), 'Copy PGN');
+// share links: /#fen=<FEN with _>&moves=e2e4.e7e5&ply=2   or   /#puzzle=12
+const shareUrl = (start, moves, ply) => {
+  const q = new URLSearchParams();
+  if (start) q.set('fen', start.replace(/ /g, '_'));
+  if (moves.length) q.set('moves', moves.join('.'));
+  if (ply !== moves.length) q.set('ply', String(ply));
+  return `${location.origin}/#${q.toString()}`;
+};
+$('share-game').onclick = () => copyText($('share-game'), shareUrl(game.start, game.moves, game.moves.length), 'Copy link');
+$('a-share').onclick = () => copyText($('a-share'), shareUrl(ana.start, ana.moves, ana.ply), 'Copy link');
+function readHash() {
+  const h = location.hash.slice(1);
+  if (!h) return false;
+  const q = new URLSearchParams(h);
+  history.replaceState(null, '', location.pathname + location.search);
+  if (q.has('puzzle')) { pz.wantId = Math.max(0, (parseInt(q.get('puzzle'), 10) || 1) - 1); setMode('puzzle'); return true; }
+  if (!q.has('fen') && !q.has('moves')) return false;
+  const start = q.has('fen') ? q.get('fen').replace(/_/g, ' ') : null;
+  if (start && !rules(start, []).ok) return false;
+  const moves = [];
+  for (const m of (q.get('moves') || '').split('.').filter(Boolean)) {
+    if (!rules(start, moves).moves.includes(m)) break;
+    moves.push(m);
+  }
+  const ply = q.has('ply') ? Math.max(0, Math.min(moves.length, parseInt(q.get('ply'), 10) || 0)) : moves.length;
+  openAnalysis(start === START ? null : start, moves, ply);
+  return true;
+}
+
 const nav = (ply) => { ana.ply = Math.max(0, Math.min(ana.moves.length, ply)); selected = null; persist(); render(); };
 $('nav-first').onclick = () => nav(0);
 $('nav-prev').onclick = () => nav(ana.ply - 1);
@@ -994,7 +1524,7 @@ document.addEventListener('keydown', (e) => {
 const syncEvalToggles = () => document.querySelectorAll('.eval-toggle').forEach((b) => b.setAttribute('aria-pressed', String(settings.showEval)));
 document.querySelectorAll('.eval-toggle').forEach((b) => (b.onclick = () => {
   settings.showEval = !settings.showEval;
-  els.evalbar.hidden = !settings.showEval || mode === 'editor';
+  els.evalbar.hidden = !evalShown();
   syncEvalToggles(); persist();
 }));
 syncEvalToggles();
@@ -1008,25 +1538,33 @@ $('copy-build').onclick = () => copyText($('copy-build'), $('build-cmd').textCon
 applyTheme();
 buildLevels();
 buildSide();
+buildOpp();
+buildTc();
 buildStyle();
 buildPalette();
 buildIdeasControls();
-flipped = game.user === 'b';
+flipped = vsEngine() && game.user === 'b';
 els.evalbar.classList.toggle('flipped', flipped);
 buildBoard();
+if (mode === 'puzzle') mode = 'play'; // puzzles open once the rules engine is ready
 setMode(mode);
 
 TesseractEngine({ locateFile: (p) => '/engine/' + p, print: () => {}, printErr: () => {} }).then((m) => {
   rulesMod = m;
   m.ccall('web_init', 'number', ['number'], [1]);
-  // saved games with an illegal move list (e.g. from an older version) are dropped
+  // saved lines that no longer replay (e.g. from an older version) are dropped
   if (!rules(game.start, game.moves).ok) { game.start = null; game.moves = []; game.result = null; }
-  if (!rules(ana.start, ana.moves).ok) { ana.start = null; ana.moves = []; ana.ply = 0; }
+  if (!rules(ana.start, ana.moves).ok) { ana.start = null; ana.moves = []; ana.main = []; ana.review = null; ana.ply = 0; }
   ana.ply = Math.min(ana.ply, ana.moves.length);
-  render();
-  if (game.result) showOver();
+  if (ana.review && !ana.review.done) { const keep = ana.moves; ana.moves = ana.main.slice(); ana.review = null; startReview(); ana.moves = keep; }
+  if (!readHash()) {
+    if (saved.mode === 'puzzle') setMode('puzzle');
+    else render();
+  }
+  if (game.result && mode === 'play') showOver();
   maybeEngineMove();
 }).catch(() => setStatus('This browser cannot run WebAssembly, so the engine cannot load.', ''));
+window.addEventListener('hashchange', () => { if (rulesMod) readHash(); });
 startWorker();
 startIdeasWorker();
-setInterval(levelLabel, 1000);
+setInterval(() => { levelLabel(); if (mode === 'play') $('tc-out').textContent = tcName(settings.tc) + (game.moves.length && !game.result && settings.tc !== (game.tc ? `${game.tc.base / 60000}+${game.tc.inc / 1000}` : '0') ? ' · next game' : ''); }, 1000);

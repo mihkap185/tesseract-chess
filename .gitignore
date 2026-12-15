@@ -9,3 +9,4 @@ train_kb*
 data/
 *.o
 *.d
+!web/site/data/
