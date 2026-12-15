@@ -391,7 +391,7 @@ button.link { margin-left: 8px; font-size: 13px; color: var(--accent); text-deco
 .quick button.go.ready { background: var(--accent); color: #fff; box-shadow: none; }
 @media (max-width: 600px) { .tcs { grid-template-columns: repeat(4, 1fr); } .clock b { font-size: 20px; } .clock { height: 36px; } .board-col.timed .evalbar { margin: 44px 0; } }
 
-.reset-row { border-top: 1px solid #1b1f27; padding-top: 16px; display: flex; flex-direction: column; gap: 8px; }
+.reset-row { border-top: 1px solid #1b1f27; padding-top: 20px; display: flex; flex-direction: column; gap: 8px; }
 #reset-all { height: 42px; display: flex; align-items: center; justify-content: center; gap: 8px; background: transparent; color: #ff8a80; font-size: 14px; box-shadow: inset 0 0 0 1px #6b2a2a; transition: background-color .12s; }
 #reset-all svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #reset-all:hover { background: #2a1414; }
