@@ -144,12 +144,16 @@ img { display: block; }
 .tools button[disabled] { opacity: .35; cursor: default; }
 
 /* style pickers */
-details.style { border-top: 1px solid #1b1f27; padding-top: 16px; }
-details.style summary { cursor: pointer; font-size: 13px; color: var(--ink-muted); list-style: none; display: flex; justify-content: space-between; }
+details.style { margin-top: -12px; }
+details.style summary { cursor: pointer; list-style: none; height: 46px; padding: 0 16px; display: flex; align-items: center; gap: 10px; background: var(--tile); color: #e9edf2; font-size: 14px; box-shadow: inset 0 0 0 1px #232833; transition: background-color .12s, box-shadow .12s; }
 details.style summary::-webkit-details-marker { display: none; }
-details.style summary::after { content: "+"; }
-details.style[open] summary::after { content: "−"; }
-details.style summary:hover { color: #fff; }
+details.style summary svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+details.style summary span { flex: 1; }
+details.style summary .chev { width: 8px; height: 8px; border-right: 1.8px solid currentColor; border-bottom: 1.8px solid currentColor; transform: rotate(45deg) translate(-2px, -2px); transition: transform .15s; }
+details.style[open] summary .chev { transform: rotate(-135deg) translate(-2px, -2px); }
+details.style summary:hover { background: #1b1f27; box-shadow: inset 0 0 0 1px #3a404c; }
+details.style[open] summary { background: #e9edf2; color: #0b1733; box-shadow: none; }
+details.style .style-body { padding: 16px; box-shadow: inset 0 0 0 1px #232833; border-top: 0; }
 .style-body { display: flex; flex-direction: column; gap: 18px; padding-top: 16px; }
 .swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
 .swatches button { aspect-ratio: 1; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; box-shadow: 0 0 0 1px #1b1f27; }

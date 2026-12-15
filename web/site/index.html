@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500&family=Newsreader:ital,opsz,wght@1,6..72,400&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/site.css?v=9" />
+  <link rel="stylesheet" href="/css/site.css?v=10" />
 </head>
 <body>
   <header class="nav">
@@ -69,6 +69,16 @@
             <button type="button" role="tab" data-mode="puzzle">Puzzles</button>
             <button type="button" role="tab" data-mode="editor">Editor</button>
           </div>
+
+          <details class="style" id="style">
+            <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.7-.8 1.7-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7H16a5 5 0 0 0 5-5c0-4-4-7.2-9-7.2z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7" r="1.2"/><circle cx="15" cy="7.5" r="1.2"/></svg><span>Board &amp; pieces</span><i class="chev" aria-hidden="true"></i></summary>
+            <div class="style-body">
+              <div class="field"><span class="label">Board</span><div class="swatches" id="themes"></div></div>
+              <div class="field"><span class="label">Pieces</span><div class="pieceset" id="sets"></div></div>
+              <label class="check"><input type="checkbox" id="coords" checked /> Show coordinates</label>
+              <label class="check"><input type="checkbox" id="sound" checked /> Move sounds</label>
+            </div>
+          </details>
 
           <!-- Play -->
           <div class="pane" data-pane="play">
@@ -240,15 +250,6 @@
           </div>
           <p class="draw-hint">Right-click a square to circle it, right-drag to draw an arrow. Shift for red, Alt for blue, both for yellow.</p>
 
-          <details class="style" id="style">
-            <summary>Board and pieces</summary>
-            <div class="style-body">
-              <div class="field"><span class="label">Board</span><div class="swatches" id="themes"></div></div>
-              <div class="field"><span class="label">Pieces</span><div class="pieceset" id="sets"></div></div>
-              <label class="check"><input type="checkbox" id="coords" checked /> Show coordinates</label>
-              <label class="check"><input type="checkbox" id="sound" checked /> Move sounds</label>
-            </div>
-          </details>
         </div>
       </div>
     </section>
@@ -341,7 +342,7 @@
   </footer>
 
   <script src="/engine/tesseract.js"></script>
-  <script type="module" src="/js/app.js?v=14"></script>
+  <script type="module" src="/js/app.js?v=15"></script>
   <script type="module" src="/js/pictures.js"></script>
 </body>
 </html>
