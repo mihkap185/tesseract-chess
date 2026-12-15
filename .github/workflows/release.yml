@@ -20,7 +20,9 @@ jobs:
       - run: make -j4 CXX=clang++ ARCH="${{ matrix.arch.flag }}" LDFLAGS="-flto -fuse-ld=lld -pthread -static" EXE=tesseract-1.0-linux-x64-${{ matrix.arch.name }}
       - run: ./tesseract-1.0-linux-x64-${{ matrix.arch.name }} bench
       - uses: actions/upload-artifact@v4
-        with: {name: linux-${{ matrix.arch.name }}, path: tesseract-1.0-linux-x64-${{ matrix.arch.name }}}
+        with:
+          name: linux-${{ matrix.arch.name }}
+          path: tesseract-1.0-linux-x64-${{ matrix.arch.name }}
 
   windows:
     runs-on: windows-latest
@@ -36,7 +38,9 @@ jobs:
       - run: make -j4 CXX=clang++ ARCH="${{ matrix.arch.flag }}" LDFLAGS="-flto -pthread -static" EXE=tesseract-1.0-windows-x64-${{ matrix.arch.name }}.exe
       - run: ./tesseract-1.0-windows-x64-${{ matrix.arch.name }}.exe bench
       - uses: actions/upload-artifact@v4
-        with: {name: windows-${{ matrix.arch.name }}, path: tesseract-1.0-windows-x64-${{ matrix.arch.name }}.exe}
+        with:
+          name: windows-${{ matrix.arch.name }}
+          path: tesseract-1.0-windows-x64-${{ matrix.arch.name }}.exe
 
   release:
     if: startsWith(github.ref, 'refs/tags/')
