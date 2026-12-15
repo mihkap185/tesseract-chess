@@ -1,0 +1,62 @@
+#include "tt.h"
+#include <algorithm>
+#include <cstdlib>
+#include <thread>
+#include <vector>
+
+TranspositionTable TT;
+
+TranspositionTable::~TranspositionTable() { std::free(table); }
+
+void TranspositionTable::resize(size_t mb) {
+    std::free(table);
+    count = mb * 1024 * 1024 / sizeof(TTCluster);
+    table = static_cast<TTCluster*>(std::aligned_alloc(64, count * sizeof(TTCluster)));
+    clear();
+}
+
+void TranspositionTable::clear() {
+    // parallel clear for big tables
+    size_t nthreads = 4, chunk = count / nthreads;
+    std::vector<std::thread> ts;
+    for (size_t i = 0; i < nthreads; i++) {
+        size_t start = i * chunk, len = i == nthreads - 1 ? count - start : chunk;
+        ts.emplace_back([=, this] { std::memset(table + start, 0, len * sizeof(TTCluster)); });
+    }
+    for (auto& t : ts) t.join();
+    gen = 0;
+}
+
+TTEntry* TranspositionTable::probe(Key key, bool& found) const {
+    TTCluster& c = table[index(key)];
+    const uint16_t k16 = uint16_t(key);
+    for (auto& e : c.e)
+        if (e.key16 == k16 && e.depth) { found = true; return &e; }
+    found = false;
+    // replacement: lowest (depth - 8 * age)
+    TTEntry* rep = &c.e[0];
+    auto worth = [&](const TTEntry& e) { int age = ((256 + gen - e.genBound) & 0xF8) >> 3; return int(e.depth) - 4 * age; };
+    for (int i = 1; i < 3; i++)
+        if (worth(c.e[i]) < worth(*rep)) rep = &c.e[i];
+    return rep;
+}
+
+void TranspositionTable::store(TTEntry* e, Key key, int score, int eval, Bound b, int depth, Move m, bool pv) {
+    const uint16_t k16 = uint16_t(key);
+    if (m || k16 != e->key16) e->move = m.data;
+    // keep deeper entries for the same position unless exact or much older
+    if (b == BOUND_EXACT || k16 != e->key16 || depth + 4 + 2 * pv > e->d() || (e->genBound & 0xF8) != gen) {
+        e->key16 = k16;
+        e->score = int16_t(score);
+        e->eval = int16_t(eval);
+        e->depth = uint8_t(std::clamp(depth, -1, 250) + 2);
+        e->genBound = uint8_t(gen | (pv << 2) | b);
+    }
+}
+
+int TranspositionTable::hashfull() const {
+    int n = 0;
+    for (int i = 0; i < 1000; i++)
+        for (auto& e : table[i].e) n += e.depth && (e.genBound & 0xF8) == gen;
+    return n / 3;
+}

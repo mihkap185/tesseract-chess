@@ -1,0 +1,11 @@
+build*/
+tesseract
+tesseract-*
+*.exe
+match
+train
+train[0-9]*
+train_kb*
+data/
+*.o
+*.d

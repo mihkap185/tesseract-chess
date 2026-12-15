@@ -1,0 +1,69 @@
+# Tesseract
+
+A UCI chess engine written in C++20 with an NNUE evaluation.
+
+- **Author:** Mihir (USA)
+- **AI-built:** yes (written with Claude)
+- **License:** MIT
+
+All code is original: move generation, search, evaluation, the NNUE trainer, and the training data, which
+comes only from Tesseract's own self-play (no Stockfish or other engines' data or nets).
+
+## Download
+
+Binaries for Windows and Linux (x86-64) are on the [Releases](../../releases) page:
+
+| File | CPU |
+|---|---|
+| `*-avx2` | Most CPUs since about 2015 (Intel Haswell / AMD Zen or newer). Use this one if it runs. |
+| `*-sse41` | Older x86-64 CPUs. |
+
+On macOS, build from source (Apple Silicon uses NEON).
+
+## Strength
+
+STRENGTH_TBD
+
+## Use
+
+Tesseract speaks UCI. Add the binary as an engine in any chess GUI (Cute Chess, Arena, Banksia, En Croissant, ...).
+
+| Option | Default | Range | |
+|---|---|---|---|
+| Hash | 64 | 1–32768 | transposition table size in MB |
+| Threads | 1 | 1–64 | search threads (Lazy SMP) |
+| Move Overhead | 30 | 0–5000 | ms reserved per move for GUI/network lag |
+| EvalFile | embedded | | load a different `.nnue` network |
+| UseNNUE | true | | `false` uses the hand-written evaluation |
+
+No pondering, opening book or tablebases.
+
+Extra commands: `bench [depth]`, `perftsuite`, `selftest`, `nnuecheck`, `d` (print board), `eval`,
+`go perft N`, `datagen <file> <positions> <threads> <nodes> <seed>`.
+
+## Build
+
+```sh
+make                              # ./tesseract for this machine, net embedded
+make ARCH=-march=x86-64-v3        # portable AVX2 build
+make ARCH=-march=x86-64-v2        # portable SSE4 build
+make match train                  # testing and training tools
+```
+
+Needs clang or gcc with C++20.
+
+## How it works
+
+- **Board:** bitboards with magic bitboards for sliders, 16-bit moves, incremental Zobrist hashing.
+  Perft matches all standard test positions.
+- **Search:** iterative deepening, aspiration windows, principal variation search, transposition table
+  (3-entry buckets with aging), quiescence search with SEE pruning, null-move pruning, reverse futility pruning,
+  razoring, ProbCut, internal iterative reduction, late move reductions and pruning, futility and SEE pruning,
+  singular / double / negative extensions, killer, counter-move, butterfly, capture and continuation histories,
+  pawn and non-pawn correction histories, Lazy SMP. Search parameters tuned with SPSA.
+- **Evaluation:** NNUE `(768 -> 512) x 2 -> 1`, SCReLU, 8 material output buckets, integer inference
+  (NEON / AVX2 / SSE), accumulators updated incrementally.
+- **Training:** `tools/train.cpp`, a multi-threaded C++ trainer (Adam, cosine learning rate). Seven rounds of
+  self-play data generation and retraining, starting from a hand-written evaluation, about 44M positions for the final net.
+- **Testing:** `tools/match.cpp` plays engine-vs-engine matches in parallel with random balanced openings and
+  reports Elo with a pentanomial SPRT. Every change was kept only if it passed.
