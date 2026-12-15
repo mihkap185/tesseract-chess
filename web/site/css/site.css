@@ -103,6 +103,8 @@ img { display: block; }
   align-items: center; justify-content: space-between; gap: 16px; backdrop-filter: blur(3px); }
 .over strong { display: block; font-weight: 400; font-size: 26px; letter-spacing: -.016em; }
 .over span { color: var(--ink-muted); font-size: 14px; }
+.over-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 600px) { .over { flex-direction: column; align-items: flex-start; } .over-actions { justify-content: flex-start; } }
 
 /* side panel */
 .panel { display: flex; flex-direction: column; gap: 26px; }

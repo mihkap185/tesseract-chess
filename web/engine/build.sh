@@ -9,7 +9,7 @@ em++ -std=c++20 -O3 -DNDEBUG -msimd128 -msse2 -flto \
   $SRC web/engine/web.cpp \
   --embed-file nets/default.nnue@/net.nnue \
   -sENVIRONMENT=web,worker -sMODULARIZE=1 -sEXPORT_NAME=TesseractEngine \
-  -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=48MB -sSTACK_SIZE=16MB \
+  -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=32MB -sSTACK_SIZE=16MB \
   -sEXPORTED_FUNCTIONS=_web_init,_web_uci,_web_rules \
   -sEXPORTED_RUNTIME_METHODS=ccall,cwrap \
   -o web/site/engine/tesseract.js

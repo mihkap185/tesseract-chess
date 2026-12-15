@@ -51,7 +51,7 @@ const settings = {
   level: saved.level ?? 4, side: saved.side ?? 'w', theme: saved.theme ?? 'slate', set: saved.set ?? 'cburnett',
   coords: saved.coords ?? true, sound: saved.sound ?? true, showEval: saved.showEval ?? false,
 };
-const game = { moves: [], user: 'w', level: settings.level, result: null, seed: 1 };
+const game = { moves: [], user: 'w', level: settings.level, result: null, seed: Math.floor(Math.random() * 2e9) };
 if (saved.game && Array.isArray(saved.game.moves)) Object.assign(game, saved.game);
 let flipped = false;
 const persist = () => {
@@ -280,7 +280,8 @@ function showOver() {
   const head = winner === null ? 'Draw.' : winner === game.user ? 'You win.' : 'Tesseract wins.';
   const box = document.createElement('div');
   box.className = 'over';
-  box.innerHTML = `<div><strong>${head}</strong><span>By ${why}, level ${game.level}.</span></div><button type="button" class="pill pill-light pill-sm">Play again</button>`;
+  box.innerHTML = `<div><strong>${head}</strong><span>By ${why}, level ${game.level}.</span></div><div class="over-actions"><a class="pill pill-outline pill-sm" target="_blank" rel="noopener">Analyze on Lichess</a><button type="button" class="pill pill-light pill-sm">Play again</button></div>`;
+  box.querySelector('a').href = lichessUrl();
   box.querySelector('button').onclick = newGame;
   els.board.parentElement.appendChild(box);
 }
@@ -506,6 +507,9 @@ $('resign').onclick = () => {
   thinking = false;
   persist(); render(); showOver();
 };
+const movetext = () => (game._sans || []).map((s, i) => (i % 2 === 0 ? `${i / 2 + 1}. ` : '') + s).join(' ');
+const lichessUrl = () => 'https://lichess.org/analysis/pgn/' + encodeURIComponent(movetext());
+$('analyze').onclick = () => { if (game.moves.length) window.open(lichessUrl(), '_blank', 'noopener'); };
 $('copy-pgn').onclick = async () => {
   const res = !game.result ? '*' : game.result.winner === 'w' ? '1-0' : game.result.winner === 'b' ? '0-1' : '1/2-1/2';
   const d = new Date();
