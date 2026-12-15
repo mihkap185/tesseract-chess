@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500&family=Newsreader:ital,opsz,wght@1,6..72,400&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/site.css?v=8" />
+  <link rel="stylesheet" href="/css/site.css?v=9" />
 </head>
 <body>
   <header class="nav">
@@ -48,8 +48,12 @@
         <div class="board-col">
           <div class="evalbar" id="evalbar" title="Evaluation (White at the bottom)" hidden><i></i><b id="eval-num">0.0</b></div>
           <div class="board-shell">
-            <div class="board" id="board" role="grid" aria-label="Chessboard"></div>
-            <svg class="shapes" id="shapes" viewBox="0 0 8 8" aria-hidden="true"></svg>
+            <div class="clock" id="clock-top" hidden><span></span><b>0:00</b></div>
+            <div class="board-box">
+              <div class="board" id="board" role="grid" aria-label="Chessboard"></div>
+              <svg class="shapes" id="shapes" viewBox="0 0 8 8" aria-hidden="true"></svg>
+            </div>
+            <div class="clock" id="clock-bottom" hidden><span></span><b>0:00</b></div>
           </div>
         </div>
 
@@ -106,10 +110,6 @@
               <button type="button" id="ideas-toggle" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg>Tesseract's ideas</button>
             </div>
 
-            <div class="clocks" id="clocks" hidden>
-              <div class="clock" data-c="w"><span></span><b>0:00</b></div>
-              <div class="clock" data-c="b"><span></span><b>0:00</b></div>
-            </div>
           </div>
 
           <!-- Analysis -->
@@ -341,7 +341,7 @@
   </footer>
 
   <script src="/engine/tesseract.js"></script>
-  <script type="module" src="/js/app.js?v=13"></script>
+  <script type="module" src="/js/app.js?v=14"></script>
   <script type="module" src="/js/pictures.js"></script>
 </body>
 </html>

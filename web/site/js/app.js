@@ -752,14 +752,16 @@ const fmtClock = (ms) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 function renderClocks() {
-  const box = $('clocks');
-  box.hidden = !(mode === 'play' && game.tc && game.clock);
-  if (box.hidden || !rulesMod) return;
+  // clocks sit above and below the board: the player at the bottom of the board gets the bottom clock
+  const show = !!(mode === 'play' && game.tc && game.clock);
+  const els2 = [$('clock-top'), $('clock-bottom')];
+  els2.forEach((el) => { el.hidden = !show; });
+  document.querySelector('.board-col').classList.toggle('timed', show);
+  if (!show || !rulesMod) return;
   const turn = turnAt(game.start, game.moves);
-  // the player at the bottom of the board goes second
   const order = flipped ? ['w', 'b'] : ['b', 'w'];
   order.forEach((c, i) => {
-    const el = box.children[i];
+    const el = els2[i];
     el.dataset.c = c;
     el.querySelector('span').textContent = vsEngine() ? (c === game.user ? 'You' : 'Tesseract') : colorName(c);
     const left = clockLeft(c);
