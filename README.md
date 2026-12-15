@@ -22,7 +22,14 @@ On macOS, build from source (Apple Silicon uses NEON).
 
 ## Strength
 
-STRENGTH_TBD
+Estimated about **3200** on CCRL-style lists (not yet externally tested). 1 thread, 10s+0.1s, 200 games each:
+
+| Opponent | Score | Elo diff |
+|---|---|---|
+| Stockfish 19, `UCI_Elo=3000` | 71.5% (+129 =28 -43) | +160 ± 49 |
+| Stockfish 19, `UCI_Elo=3190` | 54.2% (+87 =43 -70) | +30 ± 43 |
+
+Lazy SMP: 4 threads vs 1 thread at 8s+0.08s scored +173 ± 55 Elo (100 games).
 
 ## Use
 
