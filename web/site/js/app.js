@@ -474,7 +474,7 @@ function renderReview() {
   const box = $('review');
   const show = mode === 'analysis' && ana.review && ana.review.key === lineKey(ana.start, ana.main);
   box.hidden = !show;
-  if (!show) return;
+  if (!show || !rulesMod) return; // rules engine not loaded yet: render() runs again once it is
   const r = ana.review, n = ana.main.length;
   const doneN = r.evals.filter((x) => x !== undefined).length;
   $('review-prog').textContent = r.done ? '' : `Tesseract is checking every move · ${Math.min(doneN, n + 1)} / ${n + 1}`;
@@ -1351,9 +1351,7 @@ function buildOpp() {
     b.onclick = () => {
       settings.opp = b.dataset.opp;
       buildOpp(); persist();
-      // switching opponent starts a fresh game unless one is in progress
-      if (!game.moves.length || game.result) newGame();
-      else setStatus('The new opponent starts with your next game. Press New game to start now.', 'you');
+      if (game.opp !== settings.opp) newGame(); // switching opponent starts a fresh game right away
     };
   });
   $('level-field').hidden = $('side-field').hidden = settings.opp === 'human' && !(game.moves.length && !game.result && vsEngine());
