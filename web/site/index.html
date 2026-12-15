@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500&family=Newsreader:ital,opsz,wght@1,6..72,400&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/site.css?v=2" />
+  <link rel="stylesheet" href="/css/site.css?v=3" />
 </head>
 <body>
   <header class="nav">
@@ -49,6 +49,7 @@
           <div class="evalbar" id="evalbar" title="Evaluation (White at the bottom)" hidden><i></i></div>
           <div class="board-shell">
             <div class="board" id="board" role="grid" aria-label="Chessboard"></div>
+            <svg class="shapes" id="shapes" viewBox="0 0 8 8" aria-hidden="true"></svg>
           </div>
         </div>
 
@@ -58,36 +59,117 @@
             <p class="lede">An open-source chess engine, about 3200 at full strength, running entirely in your browser. Pick a level and make a move.</p>
           </div>
 
-          <div class="field">
-            <div class="field-head"><span class="label" id="lvl-label">Level</span><output id="lvl-out" for="levels"></output></div>
-            <div class="levels" id="levels" role="group" aria-labelledby="lvl-label"></div>
+          <div class="seg modes" id="modes" role="tablist" aria-label="Mode">
+            <button type="button" role="tab" data-mode="play">Play</button>
+            <button type="button" role="tab" data-mode="analysis">Analysis</button>
+            <button type="button" role="tab" data-mode="editor">Board editor</button>
           </div>
 
-          <div class="field">
-            <span class="label" id="side-label">Play as</span>
-            <div class="seg" id="side" role="group" aria-labelledby="side-label">
-              <button type="button" data-side="w">White</button>
-              <button type="button" data-side="r">Random</button>
-              <button type="button" data-side="b">Black</button>
+          <!-- Play -->
+          <div class="pane" data-pane="play">
+            <div class="field">
+              <div class="field-head"><span class="label" id="lvl-label">Level</span><output id="lvl-out" for="levels"></output></div>
+              <div class="levels" id="levels" role="group" aria-labelledby="lvl-label"></div>
+            </div>
+
+            <div class="field">
+              <span class="label" id="side-label">Play as</span>
+              <div class="seg" id="side" role="group" aria-labelledby="side-label">
+                <button type="button" data-side="w">White</button>
+                <button type="button" data-side="r">Random</button>
+                <button type="button" data-side="b">Black</button>
+              </div>
+            </div>
+
+            <div class="actions">
+              <button type="button" class="pill pill-light" id="new">New game</button>
+              <button type="button" class="pill pill-outline" id="undo">Take back</button>
             </div>
           </div>
 
-          <div class="actions">
-            <button type="button" class="pill pill-light" id="new">New game</button>
-            <button type="button" class="pill pill-outline" id="undo">Take back</button>
+          <!-- Analysis -->
+          <div class="pane" data-pane="analysis" hidden>
+            <p class="pane-note">Move pieces for both sides. Tesseract shows its best lines for the position on the board.</p>
+            <div class="nav-moves" role="group" aria-label="Move through the game">
+              <button type="button" id="nav-first" aria-label="First move">&laquo;</button>
+              <button type="button" id="nav-prev" aria-label="Previous move">&lsaquo;</button>
+              <button type="button" id="nav-next" aria-label="Next move">&rsaquo;</button>
+              <button type="button" id="nav-last" aria-label="Last move">&raquo;</button>
+            </div>
+          </div>
+
+          <!-- Board editor -->
+          <div class="pane" data-pane="editor" hidden>
+            <div class="field">
+              <span class="label">Pieces</span>
+              <div class="palette" id="palette" role="group" aria-label="Piece to place"></div>
+              <p class="pane-note">Pick a piece, then click squares to place it. Drag pieces to move them, or off the board to remove them.</p>
+            </div>
+            <div class="field">
+              <span class="label" id="stm-label">Side to move</span>
+              <div class="seg" id="stm" role="group" aria-labelledby="stm-label">
+                <button type="button" data-c="w">White</button>
+                <button type="button" data-c="b">Black</button>
+              </div>
+            </div>
+            <div class="field">
+              <span class="label">Castling</span>
+              <div class="castle">
+                <label class="check"><input type="checkbox" data-cr="K" /> White O-O</label>
+                <label class="check"><input type="checkbox" data-cr="Q" /> White O-O-O</label>
+                <label class="check"><input type="checkbox" data-cr="k" /> Black O-O</label>
+                <label class="check"><input type="checkbox" data-cr="q" /> Black O-O-O</label>
+              </div>
+            </div>
+            <div class="field">
+              <label class="label" for="fen">FEN</label>
+              <input class="fen" id="fen" spellcheck="false" autocomplete="off" />
+            </div>
+            <div class="tools">
+              <button type="button" id="ed-start">Starting position</button>
+              <button type="button" id="ed-clear">Clear board</button>
+            </div>
+            <p class="ed-msg" id="ed-msg" aria-live="polite"></p>
+            <div class="actions">
+              <button type="button" class="pill pill-light" id="ed-play-w">Play as White</button>
+              <button type="button" class="pill pill-outline" id="ed-play-b">Play as Black</button>
+              <button type="button" class="pill pill-outline" id="ed-analyze">Analyze</button>
+            </div>
           </div>
 
           <div class="status" id="status" aria-live="polite"><span class="live"></span><span id="status-text">Loading engine…</span></div>
 
+          <div class="ideas" id="ideas" hidden>
+            <div class="ideas-head">
+              <span class="label">Tesseract's ideas</span>
+              <div class="mini-seg" id="lines" role="group" aria-label="Number of lines"></div>
+            </div>
+            <div class="mini-seg wide" id="strength" role="group" aria-label="Strength">
+              <button type="button" data-s="level">At your game's level</button>
+              <button type="button" data-s="full">Full strength</button>
+            </div>
+            <ol class="ideas-list" id="ideas-list"></ol>
+          </div>
+
           <div class="moves" id="moves" aria-label="Moves"><ol id="movelist"></ol><p class="empty" id="moves-empty">No moves yet.</p></div>
 
-          <div class="tools">
+          <div class="tools" data-pane="play">
             <button type="button" id="flip">Flip board</button>
             <button type="button" id="resign">Resign</button>
+            <button type="button" id="to-analysis">Analyze this game</button>
             <button type="button" id="copy-pgn">Copy PGN</button>
-            <button type="button" id="analyze">Analyze on Lichess</button>
+            <button type="button" id="analyze">Open in Lichess</button>
+            <label class="check"><input type="checkbox" id="show-ideas" /> Show Tesseract's ideas</label>
             <label class="check"><input type="checkbox" id="show-eval" /> Show evaluation</label>
           </div>
+          <div class="tools" data-pane="analysis" hidden>
+            <button type="button" id="a-flip">Flip board</button>
+            <button type="button" id="a-play">Play from here</button>
+            <button type="button" id="a-edit">Edit position</button>
+            <button type="button" id="a-fen">Copy FEN</button>
+            <button type="button" id="a-lichess">Open in Lichess</button>
+          </div>
+          <p class="draw-hint">Right-click a square to circle it, right-drag to draw an arrow. Shift for red, Alt for blue, both for yellow.</p>
 
           <details class="style" id="style">
             <summary>Board and pieces</summary>
@@ -190,7 +272,7 @@
   </footer>
 
   <script src="/engine/tesseract.js"></script>
-  <script type="module" src="/js/app.js?v=3"></script>
+  <script type="module" src="/js/app.js?v=4"></script>
   <script type="module" src="/js/pictures.js"></script>
 </body>
 </html>
