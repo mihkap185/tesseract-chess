@@ -931,7 +931,10 @@ function tickClocks() {
   if (game.moves.length > 0 && clockLeft(turn) <= 0) {
     game.clock[turn] = 0;
     const other = turn === 'w' ? 'b' : 'w';
-    game.result = { winner: other, why: 'timeout' };
+    // official rule: running out of time is a draw if the opponent has only a king (it could never checkmate)
+    const board = parseFen(rules(game.start, game.moves).fen).board;
+    const loneKing = !Object.values(board).some((pc) => pc[0] === other && pc[1] !== 'K');
+    game.result = loneKing ? { winner: null, why: 'timeout (the other side has only a king)' } : { winner: other, why: 'timeout' };
     premove = null;
     thinkToken++;
     if (thinking) startWorker();
@@ -1462,6 +1465,8 @@ function startFrom(start, user) {
   lastInfo = null;
   setMode('play');
   if (game.result) showOver(); // the position is already over (mate or stalemate)
+  // coming from lower down the page (Analysis tools, editor): bring the board back into view
+  if (els.board.getBoundingClientRect().top < 60) $('play').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   maybeEngineMove();
 }
 
@@ -1760,3 +1765,7 @@ $('reset-all').onclick = () => {
   try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(PZ_KEY); } catch { /* ignore */ }
   location.replace(location.pathname);
 };
+
+// phone menu: close after picking a link or tapping elsewhere
+$('mnav').querySelectorAll('a').forEach((a) => a.addEventListener('click', () => $('mnav').removeAttribute('open')));
+document.addEventListener('click', (e) => { if (!e.target.closest('#mnav')) $('mnav').removeAttribute('open'); });

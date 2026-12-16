@@ -48,6 +48,15 @@ img { display: block; }
 .by { display: flex; align-items: center; gap: 8px; }
 .by .at { color: var(--accent); }
 @media (max-width: 900px) { .nav ul, .nav-right .gh { display: none; } }
+/* phone menu: the links the narrow nav hides */
+.mnav { display: none; position: relative; }
+.mnav summary { list-style: none; cursor: pointer; width: 40px; height: 40px; display: grid; place-items: center; margin-right: -8px; color: var(--page-text); }
+.mnav summary::-webkit-details-marker { display: none; }
+.mnav summary svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.mnav-panel { position: absolute; right: -8px; top: 50px; min-width: 190px; display: flex; flex-direction: column; background: var(--page); border: 1px solid var(--rule); padding: 6px 0; box-shadow: 0 12px 30px rgba(0,0,0,.45); }
+.mnav-panel a { padding: 12px 18px; font-size: 16px; color: var(--page-text); }
+.mnav-panel a:hover { background: #12151b; }
+@media (max-width: 900px) { .mnav { display: block; } .nav-right { gap: 14px; } }
 
 /* ---------- Pills (the only round things) ---------- */
 .pill { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 24px;
@@ -405,3 +414,6 @@ button.link { margin-left: 8px; font-size: 13px; color: var(--accent); text-deco
 #reset-all svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #reset-all:hover { background: #2a1414; }
 .reset-row .pane-note { margin: 0; font-size: 12px; }
+
+/* in-page jumps land below the sticky nav */
+section[id] { scroll-margin-top: 61px; }
