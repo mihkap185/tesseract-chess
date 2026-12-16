@@ -303,7 +303,7 @@ function requestIdeas() {
   ideas.lines = []; ideas.depth = 0;
   renderIdeas();
   if (ideas.busy) startIdeasWorker(); // a search can't be interrupted inside the worker: restart it
-  else runIdeas();
+  else { ideas.key = null; runIdeas(); } // results were cleared, so always search again
 }
 function runIdeas() {
   if (!ideas.ready || !ideas.want || ideas.busy || ideas.key === ideas.want) return;
@@ -828,7 +828,7 @@ function requestEval() {
   resetEval();
   if (!evalw.worker) return startEvalWorker();
   if (evalw.busy) startEvalWorker(); // a search can't be interrupted: restart the worker
-  else runEval();
+  else { evalw.key = null; runEval(); }
 }
 function runEval() {
   if (!evalw.ready || !evalw.want || evalw.busy || evalw.key === evalw.want || evalw.cache.has(evalw.want)) return;
@@ -857,7 +857,7 @@ function onEvalLine(line) {
 }
 const resetEval = () => {
   els.evalbar.title = 'Evaluation (working it out…)'; els.evalbar.querySelector('i').style.height = '50%'; $('eval-num').textContent = '0.0'; $('eval-num').className = 'w'; };
-const evalShown = () => settings.showEval && (mode === 'play' || mode === 'analysis');
+const evalShown = () => mode === 'analysis' || (settings.showEval && mode === 'play'); // Analysis always shows it
 
 // ---------- clocks ----------
 const clockLeft = (c) => {
