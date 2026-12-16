@@ -250,7 +250,6 @@ function onEngineLine(line) {
     setTimeout(() => {
       if (token !== thinkToken || !thinking) return;
       thinking = false;
-      if (lastInfo && mode === 'play') updateEval(lastInfo, engineColor());
       if (best && best !== '0000') play(best);
       if (premove) setTimeout(runPremove, 60); // brief pause so the engine's move is seen
     }, game.tc ? 0 : wait);
@@ -328,7 +327,7 @@ function onIdeasLine(line) {
     const pv = line.split(' pv ')[1].trim().split(' ');
     ideas.lines[k - 1] = { depth: d, ...parseScore(line), pv };
     ideas.depth = d;
-    if (k === 1 && mode === 'analysis') updateEval(ideas.lines[0], ideas.fen.split(' ')[1]);
+    if (k === 1 && evalFromIdeas() && ideas.want === evalWantIdeas()) updateEval(ideas.lines[0], ideas.fen.split(' ')[1]);
     scheduleIdeasRender();
   } else if (line.startsWith('bestmove')) {
     ideas.busy = false;
@@ -672,6 +671,7 @@ function render() {
   renderStatus();
   $('opening').textContent = mode === 'puzzle' || !rulesMod ? '' : openingName(v.start, v.moves);
   requestIdeas();
+  requestEval();
   renderShapes();
   renderReview();
   renderClocks();
@@ -771,16 +771,90 @@ function updateEval(info, color) {
   if (!info) return;
   let white;
   if (info.mate !== null) white = (info.mate > 0 ? 1 : -1) * 2000;
+  if (info.mate === 0) white = -2000; // side to move is checkmated
   else white = info.cp ?? 0;
   if (color === 'b') white = -white;
   const frac = 1 / (1 + Math.exp(-white / 250));
   els.evalbar.querySelector('i').style.height = (frac * 100).toFixed(1) + '%';
-  els.evalbar.title = info.mate !== null ? `Mate in ${Math.abs(info.mate)}` : `${white > 0 ? '+' : ''}${(white / 100).toFixed(2)} (White's view)`;
+  els.evalbar.title = info.mate === 0 ? 'Checkmate' : info.mate !== null ? `Mate in ${Math.abs(info.mate)}` : `${white > 0 ? '+' : ''}${(white / 100).toFixed(2)} (White's view)`;
   const num = $('eval-num');
-  num.textContent = info.mate !== null ? `M${Math.abs(info.mate)}` : Math.abs(white / 100).toFixed(1);
+  num.textContent = info.mate === 0 ? '#' : info.mate !== null ? `M${Math.abs(info.mate)}` : Math.abs(white / 100).toFixed(1);
   num.className = white >= 0 ? 'w' : 'b';
 }
-const resetEval = () => { els.evalbar.querySelector('i').style.height = '50%'; $('eval-num').textContent = '0.0'; $('eval-num').className = 'w'; };
+// The bar always shows a full-strength evaluation of the position on the board. It uses Tesseract's
+// ideas when those already run at full strength on that position, otherwise its own worker.
+const evalw = { worker: null, ready: false, busy: false, key: null, want: null, fen: null, cache: new Map() }; // cache: finished results by position
+const evalFromIdeas = () => evalShown() && ideasVisible() && ideasLevel() === 10;
+const evalWantIdeas = () => { const v = view(); return posCmd(v.start, v.moves) + '|' + settings.lines + '|10|' + mode; };
+function startEvalWorker() {
+  if (evalw.worker) evalw.worker.terminate();
+  evalw.ready = false; evalw.busy = false; evalw.key = null;
+  evalw.worker = new Worker('/js/engine-worker.js');
+  evalw.worker.onmessage = (e) => {
+    const m = e.data;
+    if (m.type === 'ready') { evalw.ready = true; runEval(); }
+    else if (m.type === 'line') onEvalLine(m.line);
+  };
+}
+function requestEval() {
+  if (!rulesMod || !evalShown()) { evalw.want = null; return; }
+  const v = view();
+  const want = posCmd(v.start, v.moves);
+  if (evalFromIdeas()) {
+    // the ideas worker answers; show its current line if it is for this position
+    evalw.want = null;
+    if (evalw.shown !== want) { evalw.shown = want; resetEval(); }
+    if (ideas.lines[0] && ideas.want === evalWantIdeas()) updateEval(ideas.lines[0], ideas.fen.split(' ')[1]);
+    return;
+  }
+  if (want === evalw.want) { const c = evalw.cache.get(want) || (evalw.key === want && evalw.info); if (c) updateEval(c, evalw.fen.split(' ')[1]); return; }
+  evalw.want = want; evalw.shown = want; evalw.fen = fenOf(v.start, v.moves);
+  if (evalw.cache.has(want)) { // already worked out: show it at once, no new search
+    evalw.info = evalw.cache.get(want);
+    if (!evalw.busy) evalw.key = want;
+    updateEval(evalw.info, evalw.fen.split(' ')[1]);
+    if (evalw.busy) startEvalWorker();
+    return;
+  }
+  const r = rules(v.start, v.moves);
+  if (!r.moves.length) { // game over on the board
+    if (r.check) updateEval({ mate: 0, cp: null }, evalw.fen.split(' ')[1]);
+    else resetEval();
+    evalw.want = null;
+    return;
+  }
+  resetEval();
+  if (!evalw.worker) return startEvalWorker();
+  if (evalw.busy) startEvalWorker(); // a search can't be interrupted: restart the worker
+  else runEval();
+}
+function runEval() {
+  if (!evalw.ready || !evalw.want || evalw.busy || evalw.key === evalw.want || evalw.cache.has(evalw.want)) return;
+  evalw.key = evalw.want;
+  evalw.info = null;
+  evalw.busy = true;
+  const w = evalw.worker;
+  w.postMessage('setoption name MultiPV value 1');
+  w.postMessage('setoption name WebLevel value 10');
+  w.postMessage('position ' + evalw.want);
+  w.postMessage(`go movetime ${mode === 'analysis' ? 4000 : 1500}`);
+}
+function onEvalLine(line) {
+  if (line.startsWith('info depth') && line.includes(' score ')) {
+    if (evalw.key !== evalw.want) return;
+    evalw.info = parseScore(line);
+    if (evalShown() && !evalFromIdeas()) updateEval(evalw.info, evalw.fen.split(' ')[1]);
+  } else if (line.startsWith('bestmove')) {
+    evalw.busy = false;
+    if (evalw.key === evalw.want && evalw.info) {
+      if (evalw.cache.size > 300) evalw.cache.clear();
+      evalw.cache.set(evalw.key, evalw.info);
+    }
+    if (evalw.want && evalw.want !== evalw.key) runEval();
+  }
+}
+const resetEval = () => {
+  els.evalbar.title = 'Evaluation (working it out…)'; els.evalbar.querySelector('i').style.height = '50%'; $('eval-num').textContent = '0.0'; $('eval-num').className = 'w'; };
 const evalShown = () => settings.showEval && (mode === 'play' || mode === 'analysis');
 
 // ---------- clocks ----------
@@ -1309,7 +1383,7 @@ function setMode(m) {
   document.querySelector('.promo')?.remove();
   selected = null; drawing = null; shownKey = null; premove = null;
   resetEval();
-  if (m === 'play') { setFlip(vsEngine() ? game.user === 'b' : flipped); if (lastInfo && !thinking) updateEval(lastInfo, engineColor()); }
+  if (m === 'play') setFlip(vsEngine() ? game.user === 'b' : flipped);
   if (m === 'puzzle') { if (pz.cur) setFlip(pz.color === 'b'); else nextPuzzle(pz.wantId ?? null); }
   if (m === 'play' && game.result && was !== 'play') showOver();
   persist();
@@ -1576,6 +1650,7 @@ const syncEvalToggles = () => document.querySelectorAll('.eval-toggle').forEach(
 document.querySelectorAll('.eval-toggle').forEach((b) => (b.onclick = () => {
   settings.showEval = !settings.showEval;
   els.evalbar.hidden = !evalShown();
+  evalw.shown = null; requestEval();
   syncEvalToggles(); persist();
 }));
 syncEvalToggles();
