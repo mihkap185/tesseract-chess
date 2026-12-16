@@ -294,7 +294,7 @@ const ideasLevel = () => (strengthSetting() === 'full' ? 10 : mode === 'play' ? 
 function requestIdeas() {
   if (!rulesMod) return;
   $('ideas').hidden = !ideasVisible();
-  if (!ideasVisible()) { ideas.want = null; return; }
+  if (!ideasVisible()) { ideas.want = null; if (ideas.busy) startIdeasWorker(); return; } // stop a search nobody sees
   const v = view();
   const want = posCmd(v.start, v.moves) + '|' + settings.lines + '|' + ideasLevel() + '|' + mode;
   if (want === ideas.want) { renderIdeas(); return; }
@@ -413,9 +413,10 @@ function startReview() {
   if (!ana.main.length) return;
   const key = lineKey(ana.start, ana.main);
   if (ana.review && ana.review.key === key && ana.review.done) { render(); return; }
+  const running = !!rv.job;
   ana.review = { key, evals: [], best: [], done: false };
   rv.job = { key, i: 0, last: null };
-  if (!rv.worker) startReviewWorker();
+  if (!rv.worker || running) startReviewWorker(); // an old search may still answer: start clean
   else if (rv.ready) reviewNext();
   render();
 }
@@ -496,7 +497,7 @@ function renderReview() {
     const d = document.createElement('div');
     d.className = 'side';
     d.innerHTML = `<span class="label">${name}</span><div class="acc">${acc === null ? '–' : acc.toFixed(1) + '%'}</div><span class="acc-l">accuracy</span>
-      <ul><li><b class="c-inaccuracy">${count('inaccuracy')}</b> inaccuracies</li><li><b class="c-mistake">${count('mistake')}</b> mistakes</li><li><b class="c-blunder">${count('blunder')}</b> blunders</li></ul>`;
+      <ul><li><b class="c-inaccuracy">${count('inaccuracy')}</b> ${count('inaccuracy') === 1 ? 'inaccuracy' : 'inaccuracies'}</li><li><b class="c-mistake">${count('mistake')}</b> ${count('mistake') === 1 ? 'mistake' : 'mistakes'}</li><li><b class="c-blunder">${count('blunder')}</b> ${count('blunder') === 1 ? 'blunder' : 'blunders'}</li></ul>`;
     sides.appendChild(d);
   }
   // graph: White's winning chances through the game
@@ -565,6 +566,7 @@ function buildBoard() {
     el.className = 'sq' + ((rr + ff) % 2 === 0 ? ' dk' : '');
     el.dataset.sq = name;
     el.setAttribute('role', 'gridcell');
+    el.setAttribute('aria-label', name);
     if (settings.coords) {
       if (r === 0) el.insertAdjacentHTML('beforeend', `<span class="co f">${FILES[ff]}</span>`);
       if (f === 0) el.insertAdjacentHTML('beforeend', `<span class="co r">${rr + 1}</span>`);
@@ -710,7 +712,7 @@ function render() {
   renderShapes();
   renderReview();
   renderClocks();
-  $('undo').disabled = thinking || game.moves.length < 1 || !rulesMod;
+  $('undo').disabled = thinking || !rulesMod || !canTakeBack();
   $('level-field').hidden = $('side-field').hidden = !vsEngine();
   if (mode === 'analysis') {
     $('nav-first').disabled = $('nav-prev').disabled = ana.ply === 0;
@@ -805,8 +807,8 @@ function showOver() {
 function updateEval(info, color) {
   if (!info) return;
   let white;
-  if (info.mate !== null) white = (info.mate > 0 ? 1 : -1) * 2000;
   if (info.mate === 0) white = -2000; // side to move is checkmated
+  else if (info.mate !== null) white = (info.mate > 0 ? 1 : -1) * 2000;
   else white = info.cp ?? 0;
   if (color === 'b') white = -white;
   const frac = 1 / (1 + Math.exp(-white / 250));
@@ -832,7 +834,7 @@ function startEvalWorker() {
   };
 }
 function requestEval() {
-  if (!rulesMod || !evalShown()) { evalw.want = null; return; }
+  if (!rulesMod || !evalShown()) { evalw.want = null; if (evalw.busy) startEvalWorker(); return; }
   const v = view();
   const want = posCmd(v.start, v.moves);
   if (evalFromIdeas()) {
@@ -930,6 +932,7 @@ function tickClocks() {
     game.clock[turn] = 0;
     const other = turn === 'w' ? 'b' : 'w';
     game.result = { winner: other, why: 'timeout' };
+    premove = null;
     thinkToken++;
     if (thinking) startWorker();
     thinking = false;
@@ -1001,6 +1004,7 @@ function play(uci) {
   const capture = !!parseFen(before.fen).board[uci.slice(2, 4)];
   const mover = before.fen.split(' ')[1];
   if (game.tc && game.clock) {
+    (game.clockHist ||= []).push({ ...game.clock });
     if (game.moves.length > 0) game.clock[mover] -= Date.now() - game.turnStart;
     game.clock[mover] += game.tc.inc;
     game.turnStart = Date.now();
@@ -1083,10 +1087,11 @@ function loadPuzzles() {
     pz.list = list.map(([fen, moves, rating], id) => ({ id, fen, moves: moves.split(' '), rating }));
     pz.loading = false;
     if (mode === 'puzzle' && !pz.cur) nextPuzzle(pz.wantId);
-  }).catch(() => { $('pz-msg').textContent = 'The puzzles could not be loaded.'; });
+  }).catch(() => { pz.loading = false; $('pz-msg').textContent = 'The puzzles could not be loaded. Check your connection and open Puzzles again.'; });
 }
 function nextPuzzle(id = null) {
   if (!pz.list || !rulesMod) return loadPuzzles();
+  if (!pz.list.length) { $('pz-msg').textContent = 'No puzzles available.'; return; }
   let p = id !== null && pz.list[id] ? pz.list[id] : null;
   if (!p) {
     const near = (w) => pz.list.filter((q) => !pzSeen.has(q.id) && Math.abs(q.rating - settings.pr) <= w);
@@ -1220,6 +1225,10 @@ els.board.addEventListener('pointerdown', (e) => {
   const v = view();
   const pc = parseFen(rules(v.start, v.moves).fen).board[name];
   const mine = canMove(pc);
+  if (premoving() && selected && selected !== name) {
+    const spc = parseFen(rules(v.start, v.moves).fen).board[selected];
+    if (spc && premoveDests(selected, spc).includes(name)) { setPremove(selected, name); return; }
+  }
   if (selected && selected !== name && !mine) {
     if (!tryUserMove(selected, name)) { selected = null; render(); }
     return;
@@ -1442,6 +1451,7 @@ function startFrom(start, user) {
   game.seed = Math.floor(Math.random() * 2e9);
   game.tc = tcOf(settings.tc);
   game.clock = game.tc ? { w: game.tc.base, b: game.tc.base } : null;
+  game.clockHist = [];
   game.turnStart = Date.now();
   game.result = rulesMod ? outcome(start, []) : null;
   mode = 'play';
@@ -1451,6 +1461,7 @@ function startFrom(start, user) {
   if (engineReady) send('ucinewgame');
   lastInfo = null;
   setMode('play');
+  if (game.result) showOver(); // the position is already over (mate or stalemate)
   maybeEngineMove();
 }
 
@@ -1459,13 +1470,22 @@ function newGame() {
   startFrom(null, settings.side === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : settings.side);
 }
 
+// against Tesseract there must be a move of yours to take back (not only its first move)
+function canTakeBack() {
+  if (!game.moves.length) return false;
+  if (!vsEngine()) return true;
+  const first = turnAt(game.start, []);
+  return game.moves.some((_, i) => (i % 2 === 0 ? first : first === 'w' ? 'b' : 'w') === game.user);
+}
 function undo() {
-  if (thinking || !game.moves.length) return;
+  if (thinking || !canTakeBack()) return;
   document.querySelector('.over')?.remove();
   game.result = null;
-  game.moves.pop();
+  premove = null;
+  const back = () => { game.moves.pop(); const c = game.clockHist?.pop(); if (c && game.clock) game.clock = c; };
+  back();
   // against Tesseract, take back to the last position where it was your move
-  if (vsEngine() && turnAt(game.start, game.moves) !== game.user && game.moves.length) game.moves.pop();
+  if (vsEngine() && turnAt(game.start, game.moves) !== game.user && game.moves.length) back();
   game.turnStart = Date.now();
   selected = null;
   persist();
@@ -1585,6 +1605,7 @@ $('resign').onclick = () => {
   if (game.result || !game.moves.length) return;
   const loser = vsEngine() ? game.user : turnAt(game.start, game.moves);
   game.result = { winner: loser === 'w' ? 'b' : 'w', why: 'resignation' };
+  premove = null;
   thinkToken++;
   if (thinking) startWorker();
   thinking = false;
@@ -1606,7 +1627,7 @@ $('import-go').onclick = () => {
   if (res.error) { msg.textContent = res.error; msg.className = 'import-msg bad'; return; }
   openAnalysis(res.start, res.moves, 0);
   ana.ply = res.moves.length;
-  msg.textContent = res.warning || `Imported ${res.moves.length} moves.`;
+  msg.textContent = res.warning || (res.moves.length ? `Imported ${res.moves.length} ${res.moves.length === 1 ? 'move' : 'moves'}.` : 'Position loaded.');
   msg.className = 'import-msg' + (res.warning ? ' bad' : '');
   $('import').open = false;
   persist(); render();
@@ -1655,7 +1676,7 @@ function readHash() {
   if (!h) return false;
   const q = new URLSearchParams(h);
   history.replaceState(null, '', location.pathname + location.search);
-  if (q.has('puzzle')) { pz.wantId = Math.max(0, (parseInt(q.get('puzzle'), 10) || 1) - 1); setMode('puzzle'); return true; }
+  if (q.has('puzzle')) { pz.wantId = Math.max(0, (parseInt(q.get('puzzle'), 10) || 1) - 1); setMode('puzzle'); if (pz.list) nextPuzzle(pz.wantId); return true; }
   if (!q.has('fen') && !q.has('moves')) return false;
   let start = q.has('fen') ? q.get('fen').replace(/_/g, ' ').trim() : null;
   if (start === 'startpos' || start === START) start = null;
