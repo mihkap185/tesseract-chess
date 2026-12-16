@@ -417,3 +417,34 @@ button.link { margin-left: 8px; font-size: 13px; color: var(--accent); text-deco
 
 /* in-page jumps land below the sticky nav */
 section[id] { scroll-margin-top: 61px; }
+
+/* game-over box: Review is the main action */
+.over-actions .pill { height: 44px; padding: 0 20px; font-size: 15px; }
+.over-review svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.over-review { box-shadow: 0 0 0 4px rgba(0, 112, 255, .25); }
+
+/* game history */
+details.history summary { cursor: pointer; list-style: none; height: 46px; padding: 0 16px; display: flex; align-items: center; gap: 10px; background: var(--tile); color: #e9edf2; font-size: 14px; box-shadow: inset 0 0 0 1px #232833; }
+details.history summary::-webkit-details-marker { display: none; }
+details.history summary svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+details.history summary span { flex: 1; }
+details.history summary b { font-weight: 400; color: var(--ink-muted); }
+details.history summary .chev { width: 8px; height: 8px; border-right: 1.8px solid currentColor; border-bottom: 1.8px solid currentColor; transform: rotate(45deg) translate(-2px, -2px); transition: transform .15s; }
+details.history[open] summary .chev { transform: rotate(-135deg) translate(-2px, -2px); }
+details.history summary:hover { background: #1b1f27; }
+.hist-body { box-shadow: inset 0 0 0 1px #232833; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.hist-body .pane-note { margin: 6px 8px; }
+.hist-list { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.hist-list li { display: flex; gap: 4px; }
+.hist-row { flex: 1; display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: var(--tile); text-align: left; min-width: 0; }
+.hist-row:hover { background: #1b1f27; }
+.hist-tag { flex: none; width: 46px; text-align: center; font-weight: 500; font-size: 12px; padding: 4px 0; background: #2a2f39; color: #e9edf2; }
+.hist-tag.t-win { background: #1f6f43; }
+.hist-tag.t-loss { background: #7a2a26; }
+.hist-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hist-who { font-size: 14px; color: #e9edf2; }
+.hist-meta { font-size: 12px; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hist-review { flex: none; padding: 0 14px; background: var(--tile); color: #8fbaff; font-size: 13px; }
+.hist-review:hover { background: #1b1f27; color: #fff; }
+.hist-clear { align-self: flex-start; margin: 0 8px 6px; font-size: 12px; color: var(--ink-muted); background: none; }
+.hist-clear:hover { color: #ff8a80; }

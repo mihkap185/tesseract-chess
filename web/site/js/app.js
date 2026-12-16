@@ -72,6 +72,7 @@ const ed = { board: {}, turn: 'w', castling: 'KQkq', tool: 'wP' };
 // pz: puzzles
 const pz = { list: null, cur: null, idx: -1, moves: [], state: 'idle', failed: false, hint: false, busy: false };
 const PZ_KEY = 'tesseract.pz';
+const HIST_KEY = 'tesseract.games';
 const pzSeen = (() => { try { return new Set(JSON.parse(localStorage.getItem(PZ_KEY)) || []); } catch { return new Set(); } })();
 let mode = ['play', 'analysis', 'editor', 'puzzle'].includes(saved.mode) ? saved.mode : 'play';
 let flipped = false;
@@ -797,10 +798,11 @@ function showOver() {
   const head = winner === null ? 'Draw.' : !vsEngine() ? `${colorName(winner)} wins.` : winner === game.user ? 'You win.' : 'Tesseract wins.';
   const box = document.createElement('div');
   box.className = 'over';
-  box.innerHTML = `<div><strong>${head}</strong><span>By ${why}${vsEngine() ? `, level ${game.level}` : ''}.</span></div><div class="over-actions"><button type="button" class="pill pill-outline pill-sm" data-a="review">Review game</button><button type="button" class="pill pill-light pill-sm" data-a="again">Play again</button></div>`;
+  box.innerHTML = `<div><strong>${head}</strong><span>By ${why}${vsEngine() ? `, level ${game.level}` : ''}.</span></div><div class="over-actions"><button type="button" class="pill pill-accent over-review" data-a="review"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 4 4-7 5 9"/></svg>Review game</button><button type="button" class="pill pill-outline" data-a="again">Play again</button></div>`;
   box.querySelector('[data-a="review"]').onclick = () => { analyzeGame(); startReview(); };
   box.querySelector('[data-a="again"]').onclick = newGame;
   els.board.parentElement.appendChild(box);
+  recordGame();
 }
 
 // ---------- evaluation bar ----------
@@ -1759,13 +1761,63 @@ setInterval(() => { levelLabel(); if (mode === 'play') $('tc-out').textContent =
 
 // Reset everything: forget all saved settings, the game, analysis and puzzle progress, then reload
 $('reset-all').onclick = () => {
-  const ok = confirm('Reset everything?\n\nThis clears your puzzle rating and solved puzzles, the current game and analysis, and all settings (level, time control, board, pieces, sounds). It cannot be undone.');
+  const ok = confirm('Reset everything?\n\nThis clears your puzzle rating and solved puzzles, your game history, the current game and analysis, and all settings (level, time control, board, pieces, sounds). It cannot be undone.');
   if (!ok) return;
   resetting = true;
-  try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(PZ_KEY); } catch { /* ignore */ }
+  try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(PZ_KEY); localStorage.removeItem(HIST_KEY); } catch { /* ignore */ }
   location.replace(location.pathname);
 };
 
 // phone menu: close after picking a link or tapping elsewhere
 $('mnav').querySelectorAll('a').forEach((a) => a.addEventListener('click', () => $('mnav').removeAttribute('open')));
 document.addEventListener('click', (e) => { if (!e.target.closest('#mnav')) $('mnav').removeAttribute('open'); });
+
+// ---------- game history: finished games, newest first, kept in this browser ----------
+function loadHist() { try { return JSON.parse(localStorage.getItem(HIST_KEY)) || []; } catch { return []; } } // hoisted: showOver can run during start-up
+function recordGame() {
+  if (!game.result || !game.moves.length || resetting) return;
+  const list = loadHist().filter((g) => g.id !== game.seed); // a game finished again after a take back replaces its entry
+  list.unshift({
+    id: game.seed, t: Date.now(), start: game.start, moves: game.moves.slice(), user: game.user, opp: game.opp,
+    level: game.level, tc: game.tc ? `${game.tc.base / 60000}+${game.tc.inc / 1000}` : null, result: game.result,
+  });
+  try { localStorage.setItem(HIST_KEY, JSON.stringify(list.slice(0, 100))); } catch { /* full */ }
+  renderHistory();
+}
+function renderHistory() {
+  const list = loadHist();
+  $('hist-count').textContent = list.length ? `(${list.length})` : '';
+  $('hist-empty').hidden = list.length > 0;
+  $('hist-clear').hidden = !list.length;
+  const ol = $('hist-list');
+  ol.innerHTML = '';
+  for (const g of list) {
+    const li = document.createElement('li');
+    const vsT = g.opp !== 'human';
+    const w = g.result.winner;
+    const kind = w === null ? 'draw' : !vsT ? 'none' : w === g.user ? 'win' : 'loss';
+    const tag = w === null ? 'Draw' : !vsT ? (w === 'w' ? '1–0' : '0–1') : w === g.user ? 'Win' : 'Loss';
+    const n = Math.ceil(g.moves.length / 2);
+    const when = new Date(g.t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const row = document.createElement('button');
+    row.type = 'button'; row.className = 'hist-row';
+    row.title = 'Open in Analysis';
+    row.innerHTML = '<b class="hist-tag"></b><span class="hist-main"><span class="hist-who"></span><span class="hist-meta"></span></span>';
+    row.querySelector('.hist-tag').textContent = tag;
+    row.querySelector('.hist-tag').classList.add('t-' + kind);
+    row.querySelector('.hist-who').textContent = vsT ? `${g.user === 'w' ? 'White' : 'Black'} vs Tesseract · level ${g.level}` : 'Friend game';
+    row.querySelector('.hist-meta').textContent = `${n} ${n === 1 ? 'move' : 'moves'} · by ${g.result.why.replace(/ \(.*\)$/, '')}${g.tc ? ' · ' + g.tc : ''} · ${when}`;
+    row.onclick = () => openAnalysis(g.start, g.moves, g.moves.length);
+    const rev = document.createElement('button');
+    rev.type = 'button'; rev.className = 'hist-review'; rev.textContent = 'Review';
+    rev.onclick = () => { openAnalysis(g.start, g.moves, g.moves.length); startReview(); };
+    li.append(row, rev);
+    ol.appendChild(li);
+  }
+}
+$('hist-clear').onclick = () => {
+  if (!confirm('Clear your game history? This cannot be undone.')) return;
+  try { localStorage.removeItem(HIST_KEY); } catch { /* ignore */ }
+  renderHistory();
+};
+renderHistory();
