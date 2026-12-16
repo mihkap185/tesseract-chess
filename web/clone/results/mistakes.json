@@ -1,0 +1,14 @@
+{
+ "rapid": {
+  "care": 0.03,
+  "exam_his_blunders": 0.0549777117384844,
+  "exam_clone_blunders": 0.0623832174158037,
+  "exam_before": 0.09333626337680431
+ },
+ "blitz": {
+  "care": 0.0275,
+  "exam_his_blunders": 0.07800511508951406,
+  "exam_clone_blunders": 0.07149134565299427,
+  "exam_before": 0.10084663454658216
+ }
+}

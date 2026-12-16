@@ -6,7 +6,7 @@ A UCI chess engine written in C++20 with an NNUE evaluation.
 
 - **Author:** Mihir (USA)
 - **AI-built:** yes (written with Claude)
-- **License:** MIT
+- **License:** MIT for the engine. The website (everything in `web/`) is GPL-3.0, because its Mihir bot is built on Maia4All.
 
 All code is original: move generation, search, evaluation, the NNUE trainer, and the training data, which
 comes only from Tesseract's own self-play (no Stockfish or other engines' data or nets).

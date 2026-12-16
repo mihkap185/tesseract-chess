@@ -51,7 +51,7 @@ const saved = (() => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) |
 const settings = {
   level: saved.level ?? 10, side: saved.side ?? 'w', theme: saved.theme ?? 'slate', set: saved.set ?? 'cburnett',
   coords: saved.coords ?? true, sound: saved.sound ?? true, showEval: saved.showEval ?? false,
-  ideas: saved.showIdeas ?? false, lines: saved.lines ?? 3, strength: saved.ideaStrength ?? 'full', aStrength: saved.aStrength ?? 'full',
+  ideas: saved.showIdeas ?? false, lines: saved.lines ?? 3, ideasWho: saved.ideasWho ?? 'tesseract', strength: saved.ideaStrength ?? 'full', aStrength: saved.aStrength ?? 'full',
   opp: saved.opp ?? 'engine', tc: saved.tc ?? '0', pr: saved.pr ?? 1200, prn: saved.prn ?? 0,
 };
 const TCS = ['0', '1+0', '3+2', '5+0', '10+0', '10+5', '15+10', '30+0'];
@@ -59,7 +59,7 @@ const tcOf = (id) => { if (id === '0') return null; const [m, i] = id.split('+')
 const tcName = (id) => (id === '0' ? 'Unlimited' : `${id.split('+')[0]} min + ${id.split('+')[1]} s`);
 
 // game: the current game. start = FEN of a set-up position, or null for the normal start.
-// opp: 'engine' (against Tesseract) or 'human' (two people on this device). clock: ms left; tc: null = untimed.
+// opp: 'engine' (against Tesseract), 'clone' (against the bot that plays like Mihir) or 'human' (two people on this device). clock: ms left; tc: null = untimed.
 const game = { start: null, moves: [], user: 'w', level: settings.level, result: null, seed: Math.floor(Math.random() * 2e9), opp: 'engine', tc: null, clock: null };
 if (saved.game && Array.isArray(saved.game.moves)) Object.assign(game, saved.game);
 game.turnStart = Date.now(); // time away from the page is not charged
@@ -243,7 +243,7 @@ function onEngineLine(line) {
   if (line.startsWith('info depth')) {
     const d = line.match(/ depth (\d+)/);
     lastInfo = { depth: d ? +d[1] : 0, ...parseScore(line) };
-    if (thinking && mode === 'play') setStatus(`Tesseract is thinking · depth ${lastInfo.depth}`, 'thinking');
+    if (thinking && !vsClone() && mode === 'play') setStatus(`Tesseract is thinking · depth ${lastInfo.depth}`, 'thinking');
   } else if (line.startsWith('bestmove')) {
     const best = line.split(' ')[1];
     const token = thinkToken;
@@ -258,12 +258,66 @@ function onEngineLine(line) {
 }
 
 const engineColor = () => (game.user === 'w' ? 'b' : 'w');
-const vsEngine = () => game.opp !== 'human';
+const vsEngine = () => game.opp !== 'human'; // any bot: Tesseract or Mihir's clone
+const vsClone = () => game.opp === 'clone';
+const oppName = () => (vsClone() ? 'Mihir' : 'Tesseract');
+
+// ---------- Mihir's clone: a bot that predicts his moves (its own worker, downloaded only when first used) ----------
+const CLONE_V = 1; // bump when anything in /clone/ changes
+const clone = { worker: null, state: 'off', got: 0, total: 0, id: 0, calls: new Map() }; // state: off, loading, ready, error
+function askClone(start, moves, done, failed) {
+  if (!clone.worker) {
+    clone.worker = new Worker(`/clone/worker.js?v=${CLONE_V}`);
+    clone.worker.onmessage = (e) => {
+      const m = e.data;
+      if (m.type === 'progress') { clone.got = m.got; clone.total = m.total; cloneChanged(); return; }
+      if (m.type === 'ready') { clone.state = 'ready'; cloneChanged(); return; }
+      const call = clone.calls.get(m.id);
+      clone.calls.delete(m.id);
+      if (m.type === 'error') { clone.state = 'error'; call?.failed(); cloneChanged(); }
+      else call?.done(m);
+    };
+    clone.worker.onerror = () => { // the worker itself could not start
+      const calls = [...clone.calls.values()];
+      clone.calls.clear(); clone.worker.terminate(); clone.worker = null; clone.state = 'error';
+      calls.forEach((c) => c.failed());
+      cloneChanged();
+    };
+  }
+  if (clone.state !== 'ready') { if (clone.state !== 'loading') clone.got = 0; clone.state = 'loading'; }
+  clone.calls.set(++clone.id, { done, failed });
+  clone.worker.postMessage({ id: clone.id, start, moves });
+}
+function cloneChanged() {
+  renderStatus();
+  if (mihirIdeas()) renderIdeas();
+}
+const cloneLoadText = () => `Downloading Mihir${clone.total ? ` · ${Math.round(clone.got / 1e6)} of ${Math.round(clone.total / 1e6)} MB` : '…'}`;
+// draw one of his likely moves: always playing the top one would be steadier than the real player
+function drawMove(list) {
+  let x = Math.random() * list.reduce((a, [, p]) => a + p, 0);
+  for (const [m, p] of list) if ((x -= p) <= 0) return m;
+  return list[0][0];
+}
+function cloneMove() {
+  const token = thinkToken;
+  askClone(game.start, game.moves.slice(), (r) => {
+    if (token !== thinkToken || !thinking) return;
+    const pause = game.tc ? Math.min(900, clockLeft(engineColor()) / 40) : 600 + Math.random() * 700;
+    setTimeout(() => {
+      if (token !== thinkToken || !thinking) return;
+      thinking = false;
+      play(drawMove(r.list));
+      if (premove) setTimeout(runPremove, 60);
+    }, Math.max(0, pause - (performance.now() - thinkStart)));
+  }, () => { if (token === thinkToken) { thinking = false; render(); } });
+}
 
 function maybeEngineMove() {
-  if (!vsEngine() || !engineReady || thinking || game.result || !rulesMod) return;
+  if (!vsEngine() || (!engineReady && !vsClone()) || thinking || game.result || !rulesMod) return;
   if (turnAt(game.start, game.moves) !== engineColor()) return;
   thinking = true; thinkStart = performance.now(); thinkToken++; lastInfo = null;
+  if (vsClone()) { cloneMove(); render(); return; }
   const lv = LEVELS[game.level - 1];
   send('setoption name MultiPV value 1');
   send(`setoption name WebLevel value ${game.level}`);
@@ -290,13 +344,15 @@ function startIdeasWorker() {
   };
 }
 const ideasVisible = () => mode === 'analysis' || (mode === 'play' && settings.ideas);
-const strengthSetting = () => (mode === 'analysis' ? settings.aStrength : vsEngine() ? settings.strength : 'full');
+const mihirIdeas = () => settings.ideasWho === 'mihir' && ideasVisible();
+const strengthSetting = () => (mode === 'analysis' ? settings.aStrength : vsEngine() && !vsClone() ? settings.strength : 'full');
 const ideasLevel = () => (strengthSetting() === 'full' ? 10 : mode === 'play' ? game.level : settings.level);
 function requestIdeas() {
   if (!rulesMod) return;
   $('ideas').hidden = !ideasVisible();
   if (!ideasVisible()) { ideas.want = null; if (ideas.busy) startIdeasWorker(); return; } // stop a search nobody sees
   const v = view();
+  if (mihirIdeas()) return requestMihirIdeas(v);
   const want = posCmd(v.start, v.moves) + '|' + settings.lines + '|' + ideasLevel() + '|' + mode;
   if (want === ideas.want) { renderIdeas(); return; }
   ideas.want = want;
@@ -306,8 +362,50 @@ function requestIdeas() {
   if (ideas.busy) startIdeasWorker(); // a search can't be interrupted inside the worker: restart it
   else { ideas.key = null; runIdeas(); } // results were cleared, so always search again
 }
+// the same panel and arrows, but showing what Mihir would play instead of the best moves
+function requestMihirIdeas(v) {
+  const want = posCmd(v.start, v.moves) + '|mihir';
+  if (want === ideas.want) { renderIdeas(); return; }
+  if (ideas.busy) startIdeasWorker();
+  ideas.want = want;
+  ideas.start = v.start; ideas.moves = v.moves.slice(); ideas.fen = fenOf(v.start, v.moves);
+  ideas.lines = []; ideas.depth = 0; ideas.source = null;
+  renderIdeas();
+  if (!rules(v.start, v.moves).moves.length) return;
+  askClone(v.start, ideas.moves, (r) => {
+    if (ideas.want !== want) return;
+    ideas.lines = r.list.map(([m, p]) => ({ p, pv: [m] }));
+    ideas.source = r.source;
+    scheduleIdeasRender();
+  }, () => { if (ideas.want === want) renderIdeas(); });
+}
+function renderMihirIdeas(list) {
+  if (clone.state === 'error') {
+    list.innerHTML = '<li class="idea-note">Mihir could not be downloaded. <button type="button" class="link">Try again</button></li>';
+    list.querySelector('button').onclick = () => { ideas.want = null; requestIdeas(); };
+    return;
+  }
+  if (!ideas.lines.length) { list.innerHTML = '<li class="idea-note"></li>'; list.firstChild.textContent = clone.state === 'ready' ? 'Thinking…' : cloneLoadText(); return; }
+  ideas.lines.slice(0, settings.lines).forEach((l, i) => {
+    const li = document.createElement('li');
+    li.innerHTML = `<span class="ev${i === 0 ? ' mihir' : ''}"></span><span class="pv"></span>`;
+    li.querySelector('.ev').textContent = l.p < 0.01 ? '<1%' : Math.round(l.p * 100) + '%';
+    li.querySelector('.pv').textContent = numbered(ideas.fen, pvSan(ideas.start, ideas.moves, l.pv));
+    if (mode === 'analysis') {
+      li.tabIndex = 0; li.classList.add('click');
+      li.title = 'Play this move';
+      li.onclick = () => anaPlay(l.pv[0]);
+      li.onkeydown = (e) => { if (e.key === 'Enter') anaPlay(l.pv[0]); };
+    }
+    list.appendChild(li);
+  });
+  const foot = document.createElement('li');
+  foot.className = 'idea-note';
+  foot.textContent = ideas.source === 'book' ? 'From Mihir\'s own games in this position. Recent games count more.' : 'How likely Mihir is to play each move. Not always the best move.';
+  list.appendChild(foot);
+}
 function runIdeas() {
-  if (!ideas.ready || !ideas.want || ideas.busy || ideas.key === ideas.want) return;
+  if (mihirIdeas() || !ideas.ready || !ideas.want || ideas.busy || ideas.key === ideas.want) return;
   ideas.key = ideas.want;
   const r = rules(ideas.start, ideas.moves);
   if (!r.moves.length) { renderIdeas(); renderShapes(); return; }
@@ -365,13 +463,16 @@ function renderIdeas() {
   list.innerHTML = '';
   const lvl = ideasLevel();
   $('ideas-off').hidden = mode !== 'play';
-  $('strength').hidden = mode === 'play' && !vsEngine();
+  const him = mihirIdeas();
+  $('strength').hidden = him || (mode === 'play' && (!vsEngine() || vsClone()));
+  box.querySelectorAll('#who button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.who === settings.ideasWho)));
   box.querySelector('[data-s="level"]').textContent = mode === 'play' ? `Level ${game.level} (your game)` : `Level ${settings.level}`;
   box.querySelectorAll('#strength button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.s === strengthSetting())));
   box.querySelectorAll('#lines button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.n === settings.lines)));
   if (!rulesMod || ideas.fen === null) return;
   const r = rules(ideas.start, ideas.moves);
   if (!r.moves.length) { list.innerHTML = '<li class="idea-note">No moves: the game is over in this position.</li>'; return; }
+  if (him) return renderMihirIdeas(list);
   const turn = ideas.fen.split(' ')[1];
   const lines = ideas.lines.filter(Boolean);
   if (!lines.length) { list.innerHTML = `<li class="idea-note">Thinking${lvl < 10 ? ` at level ${lvl}` : ''}…</li>`; return; }
@@ -494,7 +595,7 @@ function renderReview() {
     const mine = mv.filter((m) => m.color === c);
     const acc = mine.length ? mine.reduce((a, m) => a + m.acc, 0) / mine.length : null;
     const count = (k) => mine.filter((m) => m.cls === k).length;
-    const name = game.opp === 'human' || !sameLine(game.moves, ana.main, Math.max(game.moves.length, ana.main.length)) || game.start !== ana.start ? (c === 'w' ? 'White' : 'Black') : c === game.user ? 'You' : 'Tesseract';
+    const name = game.opp === 'human' || !sameLine(game.moves, ana.main, Math.max(game.moves.length, ana.main.length)) || game.start !== ana.start ? (c === 'w' ? 'White' : 'Black') : c === game.user ? 'You' : oppName();
     const d = document.createElement('div');
     d.className = 'side';
     d.innerHTML = `<span class="label">${name}</span><div class="acc">${acc === null ? '–' : acc.toFixed(1) + '%'}</div><span class="acc-l">accuracy</span>
@@ -714,7 +815,7 @@ function render() {
   renderReview();
   renderClocks();
   $('undo').disabled = thinking || !rulesMod || !canTakeBack();
-  $('level-field').hidden = $('side-field').hidden = !vsEngine();
+  showOppFields();
   if (mode === 'analysis') {
     $('nav-first').disabled = $('nav-prev').disabled = ana.ply === 0;
     $('nav-next').disabled = $('nav-last').disabled = ana.ply >= ana.moves.length;
@@ -773,7 +874,7 @@ const colorName = (c) => (c === 'w' ? 'White' : 'Black');
 function resultText(res) {
   if (res.winner === null) return `Draw by ${res.why}.`;
   if (!vsEngine()) return `${colorName(res.winner)} wins by ${res.why}.`;
-  return res.winner === game.user ? `You win by ${res.why}.` : `Tesseract wins by ${res.why}.`;
+  return res.winner === game.user ? `You win by ${res.why}.` : `${oppName()} wins by ${res.why}.`;
 }
 function renderStatus() {
   if (!rulesMod) return setStatus('Loading engine…', '');
@@ -786,6 +887,17 @@ function renderStatus() {
   }
   if (game.result) return setStatus(resultText(game.result), '');
   if (!vsEngine()) return setStatus(`${colorName(turnAt(game.start, game.moves))} to move`, 'you');
+  if (vsClone()) {
+    if (clone.state === 'error' && !thinking && turnAt(game.start, game.moves) !== game.user) {
+      setStatus('Mihir could not be downloaded. ', '');
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'link'; b.textContent = 'Try again'; b.onclick = maybeEngineMove;
+      els.statusText.appendChild(b);
+      return;
+    }
+    if (thinking) return setStatus(clone.state === 'ready' ? 'Mihir is thinking' : cloneLoadText(), 'thinking');
+    return setStatus(turnAt(game.start, game.moves) === game.user ? 'Your move' : 'Waiting', 'you');
+  }
   if (thinking) return setStatus(lastInfo ? `Tesseract is thinking · depth ${lastInfo.depth}` : 'Tesseract is thinking', 'thinking');
   if (!engineReady) return setStatus('Loading engine…', '');
   setStatus(turnAt(game.start, game.moves) === game.user ? 'Your move' : 'Waiting', 'you');
@@ -795,10 +907,10 @@ function showOver() {
   document.querySelector('.over')?.remove();
   if (!game.result || mode !== 'play') return;
   const { winner, why } = game.result;
-  const head = winner === null ? 'Draw.' : !vsEngine() ? `${colorName(winner)} wins.` : winner === game.user ? 'You win.' : 'Tesseract wins.';
+  const head = winner === null ? 'Draw.' : !vsEngine() ? `${colorName(winner)} wins.` : winner === game.user ? 'You win.' : `${oppName()} wins.`;
   const box = document.createElement('div');
   box.className = 'over';
-  box.innerHTML = `<div><strong>${head}</strong><span>By ${why}${vsEngine() ? `, level ${game.level}` : ''}.</span></div><div class="over-actions"><button type="button" class="pill pill-accent over-review" data-a="review"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 4 4-7 5 9"/></svg>Review game</button><button type="button" class="pill pill-outline" data-a="again">Play again</button></div>`;
+  box.innerHTML = `<div><strong>${head}</strong><span>By ${why}${vsEngine() && !vsClone() ? `, level ${game.level}` : ''}.</span></div><div class="over-actions"><button type="button" class="pill pill-accent over-review" data-a="review"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 4 4-7 5 9"/></svg>Review game</button><button type="button" class="pill pill-outline" data-a="again">Play again</button></div>`;
   box.querySelector('[data-a="review"]').onclick = () => { analyzeGame(); startReview(); };
   box.querySelector('[data-a="again"]').onclick = newGame;
   els.board.parentElement.appendChild(box);
@@ -823,7 +935,7 @@ function updateEval(info, color) {
 // The bar always shows a full-strength evaluation of the position on the board. It uses Tesseract's
 // ideas when those already run at full strength on that position, otherwise its own worker.
 const evalw = { worker: null, ready: false, busy: false, key: null, want: null, fen: null, cache: new Map() }; // cache: finished results by position
-const evalFromIdeas = () => evalShown() && ideasVisible() && ideasLevel() === 10;
+const evalFromIdeas = () => evalShown() && ideasVisible() && !mihirIdeas() && ideasLevel() === 10;
 const evalWantIdeas = () => { const v = view(); return posCmd(v.start, v.moves) + '|' + settings.lines + '|10|' + mode; };
 function startEvalWorker() {
   if (evalw.worker) evalw.worker.terminate();
@@ -920,7 +1032,7 @@ function renderClocks() {
   order.forEach((c, i) => {
     const el = els2[i];
     el.dataset.c = c;
-    el.querySelector('span').textContent = vsEngine() ? (c === game.user ? 'You' : 'Tesseract') : colorName(c);
+    el.querySelector('span').textContent = vsEngine() ? (c === game.user ? 'You' : oppName()) : colorName(c);
     const left = clockLeft(c);
     el.querySelector('b').textContent = fmtClock(left);
     el.classList.toggle('on', !game.result && turn === c && game.moves.length > 0);
@@ -929,6 +1041,8 @@ function renderClocks() {
 }
 function tickClocks() {
   if (!game.tc || !game.clock || game.result || !rulesMod) return;
+  // his clock waits while he is still downloading
+  if (vsClone() && clone.state !== 'ready' && turnAt(game.start, game.moves) !== game.user) game.turnStart = Date.now();
   const turn = turnAt(game.start, game.moves);
   if (game.moves.length > 0 && clockLeft(turn) <= 0) {
     game.clock[turn] = 0;
@@ -951,6 +1065,7 @@ setInterval(tickClocks, 100);
 
 // ---------- shapes: arrows and circles drawn with the right mouse button, plus Tesseract's arrows ----------
 const COLORS = { g: '#15781b', r: '#b52828', b: '#1f5fd1', y: '#e69500' };
+const MIHIR_COLOR = '#12b5a6';
 let userShapes = [], drawing = null;
 function sqXY(sq) {
   const f = FILES.indexOf(sq[0]), r = +sq[1] - 1;
@@ -978,11 +1093,14 @@ function renderShapes() {
     const v = view();
     if (ideas.start === v.start && ideas.moves.join() === v.moves.join()) {
       const seen = new Set();
-      ideas.lines.filter(Boolean).forEach((l, i) => {
+      const him = mihirIdeas();
+      ideas.lines.filter(Boolean).slice(0, him ? settings.lines : undefined).forEach((l, i) => {
         const m = l.pv[0];
         if (!m || seen.has(m)) return;
         seen.add(m);
-        const a = arrowEl(m.slice(0, 2), m.slice(2, 4), '#0070ff', i === 0 ? 0.2 : 0.13, i === 0 ? 0.85 : 0.45);
+        const a = him
+          ? arrowEl(m.slice(0, 2), m.slice(2, 4), MIHIR_COLOR, 0.09 + 0.13 * l.p, 0.2 + 0.65 * Math.sqrt(l.p)) // thicker = more likely
+          : arrowEl(m.slice(0, 2), m.slice(2, 4), '#0070ff', i === 0 ? 0.2 : 0.13, i === 0 ? 0.85 : 0.45);
         out = i === 0 ? out + a : a + out; // best arrow drawn last (on top)
       });
     }
@@ -1528,6 +1646,12 @@ function buildSide() {
     b.onclick = () => { settings.side = b.dataset.side; buildSide(); persist(); };
   });
 }
+// switching opponent starts a new game at once, so the fields always follow the game on the board
+function showOppFields() {
+  $('side-field').hidden = !vsEngine();
+  $('level-field').hidden = !vsEngine() || vsClone();
+  $('clone-note').hidden = !vsClone();
+}
 function buildOpp() {
   $('opp').querySelectorAll('button').forEach((b) => {
     b.setAttribute('aria-pressed', String(b.dataset.opp === settings.opp));
@@ -1537,7 +1661,7 @@ function buildOpp() {
       if (game.opp !== settings.opp) newGame(); // switching opponent starts a fresh game right away
     };
   });
-  $('level-field').hidden = $('side-field').hidden = settings.opp === 'human' && !(game.moves.length && !game.result && vsEngine());
+  showOppFields();
 }
 function buildTc() {
   const box = $('tc');
@@ -1563,6 +1687,7 @@ function buildIdeasControls() {
     b.onclick = () => { settings.lines = n; persist(); requestIdeas(); renderIdeas(); };
     box.appendChild(b);
   }
+  $('who').querySelectorAll('button').forEach((b) => (b.onclick = () => { settings.ideasWho = b.dataset.who; ideas.want = null; if (ideas.busy) startIdeasWorker(); evalw.shown = null; persist(); render(); }));
   $('strength').querySelectorAll('button').forEach((b) => (b.onclick = () => { if (mode === 'analysis') settings.aStrength = b.dataset.s; else settings.strength = b.dataset.s; persist(); requestIdeas(); renderIdeas(); }));
   const setIdeas = (on) => {
     settings.ideas = on; $('ideas-toggle').setAttribute('aria-pressed', String(on));
@@ -1663,7 +1788,7 @@ function pgnText(start, moves, white, black, res) {
 }
 const resultCode = (r) => (!r ? '*' : r.winner === 'w' ? '1-0' : r.winner === 'b' ? '0-1' : '1/2-1/2');
 $('copy-pgn').onclick = () => {
-  const eng = `Tesseract 1.0 (level ${game.level})`;
+  const eng = vsClone() ? 'Mihir (clone)' : `Tesseract 1.0 (level ${game.level})`;
   const w = !vsEngine() ? 'White' : game.user === 'w' ? 'You' : eng, b = !vsEngine() ? 'Black' : game.user === 'b' ? 'You' : eng;
   copyText($('copy-pgn'), pgnText(game.start, game.moves, w, b, resultCode(game.result)), 'Copy PGN');
 };
@@ -1805,7 +1930,7 @@ function renderHistory() {
     row.innerHTML = '<b class="hist-tag"></b><span class="hist-main"><span class="hist-who"></span><span class="hist-meta"></span></span>';
     row.querySelector('.hist-tag').textContent = tag;
     row.querySelector('.hist-tag').classList.add('t-' + kind);
-    row.querySelector('.hist-who').textContent = vsT ? `${g.user === 'w' ? 'White' : 'Black'} vs Tesseract · level ${g.level}` : 'Friend game';
+    row.querySelector('.hist-who').textContent = vsT ? `${g.user === 'w' ? 'White' : 'Black'} vs ${g.opp === 'clone' ? 'Mihir' : `Tesseract · level ${g.level}`}` : 'Friend game';
     row.querySelector('.hist-meta').textContent = `${n} ${n === 1 ? 'move' : 'moves'} · by ${g.result.why.replace(/ \(.*\)$/, '')}${g.tc ? ' · ' + g.tc : ''} · ${when}`;
     row.onclick = () => openAnalysis(g.start, g.moves, g.moves.length);
     const rev = document.createElement('button');

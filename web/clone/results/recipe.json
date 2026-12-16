@@ -1,0 +1,16 @@
+{
+ "rapid": {
+  "nll": 1.266479359623968,
+  "match": 0.5822368421052632,
+  "personal": "rapid_recent-only",
+  "rest": "generic+rapid-tuned",
+  "share": 0.25
+ },
+ "blitz": {
+  "nll": 1.3022324395318203,
+  "match": 0.5907590759075908,
+  "personal": "both_recent-only",
+  "rest": "generic+rapid-tuned",
+  "share": 0.5
+ }
+}
