@@ -576,7 +576,7 @@ function buildBoard() {
 const setFlip = (f) => { if (f !== flipped) { flipped = f; els.evalbar.classList.toggle('flipped', flipped); buildBoard(); } };
 
 const pieceSrc = (pc) => `/pieces/${settings.set}/${pc}.svg`;
-let selected = null, pendingAnim = null, shownKey = null;
+let selected = null, shownKey = null;
 // premove: one move queued while Tesseract thinks, played the moment it replies (like Lichess)
 let premove = null; // { from, to }
 const premoving = () => mode === 'play' && vsEngine() && thinking && !game.result;
@@ -611,18 +611,61 @@ function runPremove() {
   play(legal.find((m) => m.endsWith('q')) || legal[0]); // a premoved promotion becomes a queen
 }
 
-function drawPieces(board) {
-  for (const [name, el] of Object.entries(squares)) {
-    const pc = board[name];
-    const img = el.querySelector('.pc');
-    if (pc) {
-      if (img && img.dataset.pc === pc && img.src.endsWith(pieceSrc(pc))) continue;
-      img?.remove();
-      const n = document.createElement('img');
-      n.className = 'pc'; n.src = pieceSrc(pc); n.alt = ''; n.draggable = false; n.dataset.pc = pc;
-      el.appendChild(n);
-    } else img?.remove();
+// Pieces slide to their new squares (moves, premoves, castling rooks, take-backs, stepping through a
+// game), captured pieces fade out, like Lichess. A piece the user drag-dropped is placed without sliding.
+const ANIM_MS = 220;
+let dropAt = null; // { from, to } of a drag-dropped move
+function newPieceImg(pc) {
+  const n = document.createElement('img');
+  n.className = 'pc'; n.src = pieceSrc(pc); n.alt = ''; n.draggable = false; n.dataset.pc = pc;
+  return n;
+}
+function drawPieces(board, animate = true) {
+  const motion = animate && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const prev = {};
+  for (const [name, el] of Object.entries(squares)) { const img = el.querySelector('.pc:not(.ghost)'); if (img) prev[name] = img; }
+  const gone = [], arrive = [];
+  for (const name of Object.keys(squares)) {
+    const img = prev[name], pc = board[name];
+    if (img && img.dataset.pc !== pc) gone.push(name);
+    if (pc && (!img || img.dataset.pc !== pc)) arrive.push(name);
   }
+  // pair each arriving piece with the nearest square that lost the same piece
+  const dist = (a, b) => Math.abs(FILES.indexOf(a[0]) - FILES.indexOf(b[0])) + Math.abs(+a[1] - +b[1]);
+  const used = new Set(), moves = [];
+  for (const b of arrive) {
+    let best = null;
+    for (const a of gone) if (!used.has(a) && prev[a].dataset.pc === board[b] && (!best || dist(a, b) < dist(best, b))) best = a;
+    if (best) { used.add(best); moves.push([best, b]); }
+  }
+  const startRects = new Map(moves.map(([a]) => [a, prev[a].getBoundingClientRect()]));
+  // pieces that left without a partner were captured (or the board was changed): fade them out
+  for (const a of gone) {
+    if (used.has(a)) continue;
+    const img = prev[a];
+    if (!motion) { img.remove(); continue; }
+    img.classList.add('ghost');
+    requestAnimationFrame(() => { img.style.opacity = '0'; });
+    setTimeout(() => img.remove(), ANIM_MS + 40);
+  }
+  for (const [a, b] of moves) {
+    const img = prev[a];
+    squares[b].appendChild(img);
+    const dropped = dropAt && dropAt.from === a && dropAt.to === b;
+    if (!motion || dropped) { img.style.transition = 'none'; img.style.transform = ''; continue; }
+    const r0 = startRects.get(a), r1 = squares[b].getBoundingClientRect();
+    img.style.transition = 'none';
+    img.style.transform = `translate(${r0.left - r1.left}px, ${r0.top - r1.top}px)`;
+    img.classList.add('moving');
+    img.getBoundingClientRect(); // apply the start position before animating
+    img.style.transition = `transform ${ANIM_MS}ms cubic-bezier(.25, .8, .3, 1)`;
+    img.style.transform = '';
+    clearTimeout(img._t);
+    img._t = setTimeout(() => { img.classList.remove('moving'); img.style.transition = ''; }, ANIM_MS + 40);
+  }
+  for (const b of arrive) if (!moves.some(([, x]) => x === b)) squares[b].appendChild(newPieceImg(board[b]));
+  // a new piece set: swap the pictures in place
+  for (const el of Object.values(squares)) for (const img of el.querySelectorAll('.pc:not(.ghost)')) if (!img.src.endsWith(pieceSrc(img.dataset.pc))) img.src = pieceSrc(img.dataset.pc);
 }
 
 function render() {
@@ -655,16 +698,6 @@ function render() {
       const dot = document.createElement('span');
       dot.className = 'dot' + (pos.board[to] ? ' cap' : '');
       squares[to].appendChild(dot);
-    }
-  }
-  if (pendingAnim) {
-    const { from, to } = pendingAnim; pendingAnim = null;
-    const img = squares[to].querySelector('.pc');
-    const a = squares[from].getBoundingClientRect(), b = squares[to].getBoundingClientRect();
-    if (img && a.width && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      img.style.transition = 'none';
-      img.style.transform = `translate(${a.left - b.left}px, ${a.top - b.top}px)`;
-      requestAnimationFrame(() => requestAnimationFrame(() => { img.style.transition = ''; img.style.transform = ''; }));
     }
   }
   els.board.classList.toggle('busy', (mode === 'play' && ((thinking && !vsEngine()) || !!game.result)) || (mode === 'puzzle' && pz.state !== 'solving'));
@@ -974,7 +1007,6 @@ function play(uci) {
   }
   game.moves.push(uci);
   selected = null;
-  if (mode === 'play') pendingAnim = { from: uci.slice(0, 2), to: uci.slice(2, 4) };
   game.result = outcome(game.start, game.moves);
   if (mode === 'play') sound(capture ? 'capture' : 'move');
   persist();
@@ -996,7 +1028,6 @@ function anaPlay(uci) {
   }
   ana.ply++;
   selected = null;
-  pendingAnim = { from: uci.slice(0, 2), to: uci.slice(2, 4) };
   sound(capture ? 'capture' : 'move');
   persist();
   render();
@@ -1076,7 +1107,6 @@ function nextPuzzle(id = null) {
     if (pz.cur !== p) return;
     pz.busy = false;
     pz.moves.push(p.moves[0]);
-    pendingAnim = { from: p.moves[0].slice(0, 2), to: p.moves[0].slice(2, 4) };
     pz.state = 'solving';
     sound('move');
     render();
@@ -1112,7 +1142,6 @@ function pzMove(uci) {
     return false;
   }
   pz.moves.push(uci);
-  pendingAnim = { from: uci.slice(0, 2), to: uci.slice(2, 4) };
   sound(parseFen(before.fen).board[uci.slice(2, 4)] ? 'capture' : 'move');
   if (mates || pz.moves.length >= p.moves.length) {
     pz.state = 'done';
@@ -1129,7 +1158,6 @@ function pzMove(uci) {
     const r = p.moves[pz.moves.length];
     pz.moves.push(r);
     pz.busy = false;
-    pendingAnim = { from: r.slice(0, 2), to: r.slice(2, 4) };
     sound('move');
     render();
   }, 450);
@@ -1145,7 +1173,6 @@ function showSolution() {
     if (pz.cur !== p || pz.moves.length >= p.moves.length) { pz.msg = 'That was the solution.'; render(); return; }
     const m = p.moves[pz.moves.length];
     pz.moves.push(m);
-    pendingAnim = { from: m.slice(0, 2), to: m.slice(2, 4) };
     sound('move');
     render();
     setTimeout(step, 650);
@@ -1202,7 +1229,7 @@ els.board.addEventListener('pointerdown', (e) => {
   const wasSelected = selected === name;
   selected = name;
   render();
-  const img = squares[name].querySelector('.pc');
+  const img = squares[name].querySelector('.pc:not(.ghost)');
   if (!img) return;
   drag = { from: name, img, x: e.clientX, y: e.clientY, moved: false, wasSelected };
   els.board.setPointerCapture(e.pointerId);
@@ -1230,14 +1257,16 @@ els.board.addEventListener('pointerup', (e) => {
   }
   if (!drag) return;
   const d = drag; drag = null;
+  d.img.style.transition = 'none';
   d.img.classList.remove('drag');
   d.img.style.transform = '';
   if (mode === 'editor') return editorDrop(d, sqAt(e.clientX, e.clientY));
   if (!d.moved) { if (d.wasSelected) { selected = null; render(); } return; }
   const target = sqAt(e.clientX, e.clientY);
   if (target && target !== d.from) {
-    pendingAnim = null;
+    dropAt = { from: d.from, to: target };
     if (!tryUserMove(d.from, target)) render();
+    dropAt = null;
   } else render();
 });
 els.board.addEventListener('pointercancel', () => {
@@ -1280,7 +1309,7 @@ function editorProblem() {
   return null;
 }
 function renderEditor() {
-  drawPieces(ed.board);
+  drawPieces(ed.board, false);
   for (const el of Object.values(squares)) { el.classList.remove('last', 'sel', 'check'); el.querySelectorAll('.dot').forEach((n) => n.remove()); }
   els.board.classList.remove('busy');
   renderShapes();
@@ -1318,7 +1347,7 @@ function editorDown(e, name) {
     return renderEditor();
   }
   if (!pc) return;
-  const img = squares[name].querySelector('.pc');
+  const img = squares[name].querySelector('.pc:not(.ghost)');
   if (!img) return;
   drag = { from: name, img, x: e.clientX, y: e.clientY, moved: false, removeOnClick: ed.tool !== 'move' };
   els.board.setPointerCapture(e.pointerId);
