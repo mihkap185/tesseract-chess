@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500&family=Newsreader:ital,opsz,wght@1,6..72,400&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/site.css?v=20" />
+  <link rel="stylesheet" href="/css/site.css?v=21" />
 </head>
 <body>
   <header class="nav">
@@ -92,6 +92,14 @@
               <div class="field"><span class="label">Pieces</span><div class="pieceset" id="sets"></div></div>
               <label class="check"><input type="checkbox" id="coords" checked /> Show coordinates</label>
               <label class="check"><input type="checkbox" id="sound" checked /> Move sounds</label>
+            </div>
+          </details>
+          <details class="history" id="history" data-pane="play">
+            <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l3 2"/></svg><span>Your games <b id="hist-count"></b></span><i class="chev" aria-hidden="true"></i></summary>
+            <div class="hist-body">
+              <ol class="hist-list" id="hist-list"></ol>
+              <p class="pane-note" id="hist-empty">Finished games show up here. They are saved in this browser only.</p>
+              <button type="button" class="hist-clear" id="hist-clear">Clear history</button>
             </div>
           </details>
 
@@ -250,14 +258,6 @@
             <button type="button" id="share-game">Copy link</button>
             <button type="button" id="analyze">Open in Lichess</button>
           </div>
-          <details class="history" id="history" data-pane="play">
-            <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l3 2"/></svg><span>Your games <b id="hist-count"></b></span><i class="chev" aria-hidden="true"></i></summary>
-            <div class="hist-body">
-              <ol class="hist-list" id="hist-list"></ol>
-              <p class="pane-note" id="hist-empty">Finished games show up here. They are saved in this browser only.</p>
-              <button type="button" class="hist-clear" id="hist-clear">Clear history</button>
-            </div>
-          </details>
           <div class="tools" data-pane="analysis" hidden>
             <button type="button" id="a-play">Play from here</button>
             <button type="button" id="a-edit">Edit position</button>

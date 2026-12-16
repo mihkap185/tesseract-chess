@@ -424,6 +424,7 @@ section[id] { scroll-margin-top: 61px; }
 .over-review { box-shadow: 0 0 0 4px rgba(0, 112, 255, .25); }
 
 /* game history */
+details.history { margin-top: -20px; }
 details.history summary { cursor: pointer; list-style: none; height: 46px; padding: 0 16px; display: flex; align-items: center; gap: 10px; background: var(--tile); color: #e9edf2; font-size: 14px; box-shadow: inset 0 0 0 1px #232833; }
 details.history summary::-webkit-details-marker { display: none; }
 details.history summary svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
