@@ -331,6 +331,8 @@ function onIdeasLine(line) {
     scheduleIdeasRender();
   } else if (line.startsWith('bestmove')) {
     ideas.busy = false;
+    // a finished full-strength search also answers the eval bar for this position
+    if (ideas.key === ideas.want && ideas.lines[0] && ideas.want && ideas.want.split('|')[2] === '10') evalw.cache.set(posCmd(ideas.start, ideas.moves), ideas.lines[0]);
     scheduleIdeasRender();
     if (ideas.want !== ideas.key) runIdeas();
   }
@@ -1506,7 +1508,12 @@ function buildIdeasControls() {
     box.appendChild(b);
   }
   $('strength').querySelectorAll('button').forEach((b) => (b.onclick = () => { if (mode === 'analysis') settings.aStrength = b.dataset.s; else settings.strength = b.dataset.s; persist(); requestIdeas(); renderIdeas(); }));
-  const setIdeas = (on) => { settings.ideas = on; $('ideas-toggle').setAttribute('aria-pressed', String(on)); persist(); render(); };
+  const setIdeas = (on) => {
+    settings.ideas = on; $('ideas-toggle').setAttribute('aria-pressed', String(on));
+    // the eval bar follows the ideas switch (it can still be toggled on its own afterwards)
+    settings.showEval = on; els.evalbar.hidden = !evalShown(); syncEvalToggles(); evalw.shown = null;
+    persist(); render();
+  };
   $('ideas-toggle').setAttribute('aria-pressed', String(settings.ideas));
   $('ideas-toggle').onclick = () => setIdeas(!settings.ideas);
   $('ideas-off').onclick = () => setIdeas(false);
