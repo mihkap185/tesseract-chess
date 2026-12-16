@@ -333,7 +333,7 @@ html.js .rv.in { opacity: 1; transform: none; }
 
 /* ---------- opponent, time, clocks, review, import, puzzles ---------- */
 .seg.four, .modes.four { grid-template-columns: repeat(4, 1fr); }
-.seg.two { grid-template-columns: 1fr 1.6fr; }
+.seg.two { grid-template-columns: 1fr 1fr; }
 .seg button[aria-pressed="true"] { background: #e9edf2; color: #0b1733; }
 [hidden] { display: none !important; }
 .tcs { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; }
