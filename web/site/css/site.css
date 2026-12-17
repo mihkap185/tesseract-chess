@@ -518,3 +518,6 @@ details.history summary:hover { background: #1b1f27; }
 .dl-h p { margin: 0; font-size: 14px; color: var(--page-muted); }
 .dl-h a { color: var(--accent); }
 .dl-h + .dl { margin-top: 16px; }
+
+.mac-note { margin: 14px auto 0; max-width: 720px; text-align: center; font-size: 14px; color: var(--page-muted); }
+.mac-note code { font-family: var(--mono); font-size: 13px; color: #c5cad3; background: var(--tile); padding: 1px 6px; white-space: nowrap; }
