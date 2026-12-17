@@ -504,3 +504,6 @@ details.history summary:hover { background: #1b1f27; }
 .opp-more { display: inline-block; margin-top: 10px; font-size: 13px; color: var(--accent); }
 .opp-more:hover { text-decoration: underline; }
 .opp-more[hidden] { display: none; }
+
+/* keep the three engine numbers on one line even when a caption is shorter */
+.tile p { min-height: 2.9em; }

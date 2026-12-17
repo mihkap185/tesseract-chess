@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500&family=Newsreader:ital,opsz,wght@1,6..72,400&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/site.css?v=25" />
+  <link rel="stylesheet" href="/css/site.css?v=26" />
 </head>
 <body>
   <header class="nav">
@@ -297,10 +297,32 @@
       <div class="wrap">
         <h2 class="h-section">Inside the engine.</h2>
         <p class="lede-c">Every part is original, including a neural network trained only on games it played against itself.</p>
-        <dl class="big-facts">
-          <div><dt>44M</dt><dd>positions from its own games that it learned from</dd></div>
-          <div><dt>~3200</dt><dd>Elo at full strength</dd></div>
-        </dl>
+        <div class="tiles">
+          <figure class="tile" style="margin:0">
+            <canvas id="pic-knight" aria-label="Diagram: a chessboard feeding a column of hidden units and one output"></canvas>
+            <div class="tile-body">
+              <span class="label">Evaluation</span>
+              <div class="num">44M</div>
+              <p>positions from its own games train its neural network.</p>
+            </div>
+          </figure>
+          <figure class="tile" style="margin:0">
+            <canvas id="pic-chart" aria-label="Chart: strength gained by each tested improvement"></canvas>
+            <div class="tile-body">
+              <span class="label">Strength</span>
+              <div class="num">~3200</div>
+              <p>Elo at full strength, built one tested improvement at a time.</p>
+            </div>
+          </figure>
+          <figure class="tile" style="margin:0">
+            <canvas id="pic-speed" aria-label="Diagram: a search tree where most branches are cut off early and one line is followed deep"></canvas>
+            <div class="tile-body">
+              <span class="label">Search</span>
+              <div class="num">1.5M</div>
+              <p>positions per second on one core.</p>
+            </div>
+          </figure>
+        </div>
         <div class="facts-cta"><button type="button" class="pill pill-light" data-play-opp="engine">Play Tesseract</button></div>
       </div>
     </section>
@@ -318,15 +340,6 @@
       </div>
     </section>
 
-    <section class="band" aria-label="About">
-      <div class="wrap">
-        <blockquote>
-          “Built by AI from an empty folder: bitboards first, then search, then a neural net trained on games it played against itself, until it reached about 3200.”
-          <footer>Tesseract 1.0 · AI-built (written with Claude) for <a href="https://mihirkapoor.pages.dev" target="_blank" rel="noopener">Mihir Kapoor</a></footer>
-        </blockquote>
-        <svg class="mark-big" viewBox="0 0 120 120" aria-hidden="true" id="mark-big"></svg>
-      </div>
-    </section>
 
     <canvas class="board-edge" data-dir="down" aria-hidden="true"></canvas>
 
@@ -369,7 +382,7 @@
   </footer>
 
   <script src="/engine/tesseract.js"></script>
-  <script type="module" src="/js/app.js?v=31"></script>
+  <script type="module" src="/js/app.js?v=32"></script>
   <script type="module" src="/js/pictures.js"></script>
 </body>
 </html>
