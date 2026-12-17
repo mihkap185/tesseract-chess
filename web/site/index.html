@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500&family=Newsreader:ital,opsz,wght@1,6..72,400&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/site.css?v=24" />
+  <link rel="stylesheet" href="/css/site.css?v=25" />
 </head>
 <body>
   <header class="nav">
@@ -114,6 +114,7 @@
                 <button type="button" data-opp="clone" title="A bot that plays like Mihir Kapoor, who made this site">Mihir</button>
                 <button type="button" data-opp="human" title="Two players taking turns on this device">Friend</button>
               </div>
+              <a class="opp-more" id="opp-more" href="#engine">How Tesseract works ↓</a>
             </div>
 
             <p class="pane-note" id="clone-note" hidden>A bot that plays like Mihir, rated around 1750 on <a href="https://lichess.org/@/Mihkap" target="_blank" rel="noopener">Lichess</a>.</p>
@@ -295,35 +296,12 @@
     <section class="section" id="engine">
       <div class="wrap">
         <h2 class="h-section">Inside the engine.</h2>
-        <p class="lede-c">Every part is original: move generator, search, neural network, the trainer, and the games it learned from. Every change was kept only if it won a match against the version before it.</p>
-
-        <div class="tiles">
-          <figure class="tile" style="margin:0">
-            <canvas id="pic-knight" aria-label="Diagram: a chessboard feeding a column of hidden units and one output"></canvas>
-            <div class="tile-body">
-              <span class="label">Evaluation</span>
-              <div class="num">44M</div>
-              <p>positions of its own self-play train a (768 → 512) × 2 neural network. No Stockfish data, no borrowed nets.</p>
-            </div>
-          </figure>
-          <figure class="tile" style="margin:0">
-            <canvas id="pic-chart" aria-label="Chart: Elo gained by each tested improvement, from the hand-written evaluation to version 1.0"></canvas>
-            <div class="tile-body">
-              <span class="label">Progress</span>
-              <div class="num">+515</div>
-              <p>Elo over its first hand-written evaluation, one tested step at a time: seven nets and two tuning rounds.</p>
-            </div>
-          </figure>
-          <figure class="tile" style="margin:0">
-            <canvas id="pic-speed" aria-label="Diagram: a search tree where most branches are cut off early and one line is followed deep"></canvas>
-            <div class="tile-body">
-              <span class="label">Search</span>
-              <div class="num" id="nps-num">1.5M</div>
-              <p id="nps-text">positions per second on one core. Alpha-beta search that cuts most branches early and follows the best line deep.</p>
-            </div>
-          </figure>
-        </div>
-        <p class="foot">Self-play Elo from pentanomial SPRT matches at 8s + 0.08s. Strength estimate from 400 games against Stockfish 19 at fixed Elo levels. <a href="https://github.com/mihkap185/tesseract-chess#strength" target="_blank" rel="noopener">Method and numbers</a></p>
+        <p class="lede-c">Every part is original, including a neural network trained only on games it played against itself.</p>
+        <dl class="big-facts">
+          <div><dt>44M</dt><dd>positions from its own games that it learned from</dd></div>
+          <div><dt>~3200</dt><dd>Elo at full strength</dd></div>
+        </dl>
+        <div class="facts-cta"><button type="button" class="pill pill-light" data-play-opp="engine">Play Tesseract</button></div>
       </div>
     </section>
 
@@ -332,28 +310,11 @@
       <div class="wrap">
         <h2 class="h-section">Inside the Mihir bot.</h2>
         <p class="lede-c">Tesseract looks for the best move. This one guesses what Mihir would play, mistakes included.</p>
-        <div class="mh">
-          <div class="mh-board" id="mh-board" role="img"></div>
-          <div class="mh-side">
-            <div class="seg" id="mh-tabs" role="group" aria-label="Position">
-              <button type="button">The free pawn</button>
-              <button type="button">The skewer</button>
-              <button type="button">The miss</button>
-            </div>
-            <p class="mh-note" id="mh-note" aria-live="polite"></p>
-            <div>
-              <span class="label">The bot's guesses, White to move</span>
-              <ol class="mh-rows" id="mh-rows"></ol>
-            </div>
-            <button type="button" class="pill pill-light" id="mh-play">Play the Mihir bot</button>
-          </div>
-        </div>
-        <dl class="mh-facts">
-          <div><dt>18,334</dt><dd>positions from Mihir's own Lichess games to learn from.</dd></div>
-          <div><dt>256</dt><dd>numbers tuned to play like Mihir, on top of networks that already knew how people play.</dd></div>
-          <div><dt>54%</dt><dd>of Mihir's moves guessed exactly, in games it had never seen.</dd></div>
+        <dl class="big-facts">
+          <div><dt>18,334</dt><dd>positions from Mihir's own games that it learned from</dd></div>
+          <div><dt>54%</dt><dd>of his moves guessed exactly, in games it had never seen</dd></div>
         </dl>
-        <p class="foot">Real positions from those unseen games. The best untuned version guesses 53.6%, so most of the skill is knowing how people play, and a little is knowing Mihir. <a href="https://github.com/mihkap185/tesseract-chess/tree/main/web/clone#readme" target="_blank" rel="noopener">Method and numbers</a></p>
+        <div class="facts-cta"><button type="button" class="pill pill-light" data-play-opp="clone">Play the Mihir bot</button></div>
       </div>
     </section>
 
@@ -408,8 +369,7 @@
   </footer>
 
   <script src="/engine/tesseract.js"></script>
-  <script type="module" src="/js/app.js?v=30"></script>
-  <script type="module" src="/js/mihir.js?v=2"></script>
+  <script type="module" src="/js/app.js?v=31"></script>
   <script type="module" src="/js/pictures.js"></script>
 </body>
 </html>

@@ -494,3 +494,13 @@ details.history summary:hover { background: #1b1f27; }
   .mh-facts { grid-template-columns: 1fr; gap: 24px; }
   .mh-facts dd { max-width: none; }
 }
+
+/* Inside the engine / Mihir bot: just the big numbers */
+.big-facts { margin: 56px auto 0; max-width: 760px; display: grid; grid-template-columns: 1fr 1fr; gap: 40px; text-align: center; }
+.big-facts dt { font-size: 88px; font-weight: 300; letter-spacing: -.03em; line-height: 1; }
+.big-facts dd { margin: 12px auto 0; max-width: 280px; font-size: 17px; color: var(--page-muted); }
+.facts-cta { margin-top: 48px; text-align: center; }
+@media (max-width: 600px) { .big-facts { grid-template-columns: 1fr; gap: 32px; } .big-facts dt { font-size: 64px; } }
+.opp-more { display: inline-block; margin-top: 10px; font-size: 13px; color: var(--accent); }
+.opp-more:hover { text-decoration: underline; }
+.opp-more[hidden] { display: none; }

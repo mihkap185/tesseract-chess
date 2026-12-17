@@ -1689,6 +1689,11 @@ function buildOpp() {
     };
   });
   showOppFields();
+  // a visible way to the "Inside the engine / Mihir bot" sections from the panel
+  const more = $('opp-more');
+  more.hidden = settings.opp === 'human';
+  more.href = settings.opp === 'clone' ? '#mihir' : '#engine';
+  more.textContent = settings.opp === 'clone' ? 'How the Mihir bot works ↓' : 'How Tesseract works ↓';
 }
 function buildTc() {
   const box = $('tc');
@@ -1973,3 +1978,11 @@ $('hist-clear').onclick = () => {
   renderHistory();
 };
 renderHistory();
+
+// "Play Tesseract" / "Play the Mihir bot" buttons lower on the page
+document.querySelectorAll('[data-play-opp]').forEach((btn) => (btn.onclick = () => {
+  const b = document.querySelector(`#opp [data-opp="${btn.dataset.playOpp}"]`);
+  document.querySelector('#modes [data-mode="play"]').click();
+  if (b.getAttribute('aria-pressed') !== 'true') b.click(); // a game already going against this opponent stays
+  $('play').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}));
