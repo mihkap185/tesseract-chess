@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500&family=Newsreader:ital,opsz,wght@1,6..72,400&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/site.css?v=23" />
+  <link rel="stylesheet" href="/css/site.css?v=24" />
 </head>
 <body>
   <header class="nav">
@@ -37,6 +37,7 @@
         <ul>
           <li><a href="#play" aria-current="page">Play</a></li>
           <li><a href="#engine">Engine</a></li>
+          <li><a href="#mihir">Mihir bot</a></li>
           <li><a href="#download">Download</a></li>
         </ul>
       </div>
@@ -48,6 +49,7 @@
           <nav class="mnav-panel" aria-label="Menu">
             <a href="#play">Play</a>
             <a href="#engine">Engine</a>
+            <a href="#mihir">Mihir bot</a>
             <a href="#download">Download</a>
             <a href="https://github.com/mihkap185/tesseract-chess" target="_blank" rel="noopener">GitHub</a>
           </nav>
@@ -325,6 +327,36 @@
       </div>
     </section>
 
+    <!-- The Mihir bot -->
+    <section class="section" id="mihir">
+      <div class="wrap">
+        <h2 class="h-section">Inside the Mihir bot.</h2>
+        <p class="lede-c">Tesseract looks for the best move. This one guesses what Mihir would play, mistakes included.</p>
+        <div class="mh">
+          <div class="mh-board" id="mh-board" role="img"></div>
+          <div class="mh-side">
+            <div class="seg" id="mh-tabs" role="group" aria-label="Position">
+              <button type="button">The free pawn</button>
+              <button type="button">The wrong rook</button>
+              <button type="button">The miss</button>
+            </div>
+            <p class="mh-note" id="mh-note" aria-live="polite"></p>
+            <div>
+              <span class="label">The bot's guesses, White to move</span>
+              <ol class="mh-rows" id="mh-rows"></ol>
+            </div>
+            <button type="button" class="pill pill-light" id="mh-play">Play the Mihir bot</button>
+          </div>
+        </div>
+        <dl class="mh-facts">
+          <div><dt>18,334</dt><dd>positions from Mihir's own Lichess games to learn from.</dd></div>
+          <div><dt>256</dt><dd>numbers tuned to play like Mihir, on top of networks that already knew how people play.</dd></div>
+          <div><dt>54%</dt><dd>of Mihir's moves guessed exactly, in games it had never seen.</dd></div>
+        </dl>
+        <p class="foot">Real positions from those unseen games. The best untuned version guesses 53.6%, so most of the skill is knowing how people play, and a little is knowing Mihir. <a href="https://github.com/mihkap185/tesseract-chess/tree/main/web/clone#readme" target="_blank" rel="noopener">Method and numbers</a></p>
+      </div>
+    </section>
+
     <section class="band" aria-label="About">
       <div class="wrap">
         <blockquote>
@@ -377,6 +409,7 @@
 
   <script src="/engine/tesseract.js"></script>
   <script type="module" src="/js/app.js?v=28"></script>
+  <script type="module" src="/js/mihir.js?v=1"></script>
   <script type="module" src="/js/pictures.js"></script>
 </body>
 </html>

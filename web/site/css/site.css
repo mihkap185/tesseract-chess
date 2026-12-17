@@ -454,3 +454,43 @@ details.history summary:hover { background: #1b1f27; }
 
 .pane-note a { color: #e9edf2; text-decoration: underline; text-underline-offset: 3px; }
 .pane-note a:hover { color: #fff; }
+
+/* ---------- the Mihir bot: real positions, its guesses as bars of squares (one square = 5%) ---------- */
+#mihir { padding-top: 32px; }
+.mh { margin: 64px auto 0; max-width: 1120px; display: grid; grid-template-columns: minmax(0, 520px) minmax(0, 1fr); gap: 72px; align-items: center; }
+.mh-board { position: relative; display: grid; grid-template-columns: repeat(8, 1fr); aspect-ratio: 1; }
+.mh-board .sq { aspect-ratio: 1; min-width: 0; }
+.mh-board .pc { position: absolute; inset: 0; width: 100%; height: 100%; cursor: default; }
+.mh-board svg { position: absolute; z-index: 4; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.mh-side { display: flex; flex-direction: column; gap: 28px; align-items: stretch; }
+.mh-side .pill { align-self: flex-start; }
+.mh-note { margin: 0; font-size: 21px; line-height: 1.45; min-height: 2.9em; }
+.mh-rows { list-style: none; margin: 12px 0 0; padding: 0; border-top: 1px solid var(--rule); min-height: 180px; }
+.mh-rows li { display: grid; grid-template-columns: 52px 178px 44px 1fr; gap: 12px; align-items: center; height: 45px; border-bottom: 1px solid var(--rule); font-size: 14px; }
+.mh-rows b, .mh-rows em { font: 400 13px var(--mono); }
+.mh-rows em { color: var(--page-muted); text-align: right; }
+.mh-bar { height: 7px; width: calc(var(--n) * 9px - 2px); background: repeating-linear-gradient(90deg, #7b8391 0 7px, transparent 7px 9px); }
+.mh-rows .him .mh-bar { background: repeating-linear-gradient(90deg, #12b5a6 0 7px, transparent 7px 9px); }
+.mh-tags { display: flex; flex-direction: column; font-size: 13px; line-height: 1.3; white-space: nowrap; }
+.mh-tags i { font-style: normal; }
+.mh-him { color: #2cc9ba; }
+.mh-best { color: #5a9dff; }
+.mh-facts { margin: 80px auto 0; max-width: 1120px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px; border-top: 1px solid var(--rule); padding-top: 28px; }
+.mh-facts dt { font-size: 40px; font-weight: 300; letter-spacing: -.02em; line-height: 1.1; }
+.mh-facts dd { margin: 8px 0 0; font-size: 15px; color: var(--page-muted); max-width: 300px; }
+#mihir .foot { margin: 44px auto 0; max-width: 760px; }
+@media (max-width: 1000px) {
+  .mh { grid-template-columns: minmax(0, 560px); justify-content: center; gap: 28px; margin-top: 40px; }
+  .mh-note { font-size: 18px; }
+  .mh-facts { margin-top: 56px; }
+}
+@media (max-width: 600px) {
+  .mh-rows li { grid-template-columns: 46px 1fr 40px; height: auto; min-height: 45px; padding: 8px 0; gap: 2px 10px; }
+  .mh-note { min-height: 4.35em; }
+  .mh-bar { max-width: 100%; }
+  .mh-tags { grid-column: 2 / 4; flex-direction: row; gap: 12px; }
+  .mh-tags:empty { display: none; }
+  .mh-rows { min-height: 198px; }
+  .mh-facts { grid-template-columns: 1fr; gap: 24px; }
+  .mh-facts dd { max-width: none; }
+}
