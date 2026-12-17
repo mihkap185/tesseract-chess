@@ -45,7 +45,7 @@ jobs:
           path: tesseract-1.0-windows-x64-${{ matrix.arch.name }}.exe
 
   macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - name: build a universal file (Apple Silicon + Intel)
