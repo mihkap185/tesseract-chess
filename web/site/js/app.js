@@ -1880,6 +1880,7 @@ els.coords.onchange = () => { settings.coords = els.coords.checked; buildBoard()
 els.sound.checked = settings.sound;
 els.sound.onchange = () => { settings.sound = els.sound.checked; persist(); };
 $('copy-build').onclick = () => copyText($('copy-build'), $('build-cmd').textContent, 'Copy');
+$('copy-build-mihir').onclick = () => copyText($('copy-build-mihir'), $('build-cmd-mihir').textContent, 'Copy');
 
 // ---------- start ----------
 applyTheme();
