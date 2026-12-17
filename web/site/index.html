@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500&family=Newsreader:ital,opsz,wght@1,6..72,400&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/site.css?v=27" />
+  <link rel="stylesheet" href="/css/site.css?v=28" />
 </head>
 <body>
   <header class="nav">
@@ -361,14 +361,20 @@
     <section class="section" id="download">
       <div class="wrap">
         <h2 class="h-section">Download.</h2>
-        <p class="lede-c">For chess GUIs like Cute Chess, Arena, Banksia or En Croissant. UCI, 1–64 threads, up to 32 GB hash. MIT license.</p>
-        <nav class="dl" aria-label="Release files">
+        <p class="lede-c">For chess apps like Cute Chess, Arena, Banksia or En Croissant (UCI engines).</p>
+        <div class="dl-h"><h3>Tesseract</h3><p>1–64 threads, up to 32 GB hash. MIT license.</p></div>
+        <nav class="dl" aria-label="Tesseract release files">
           <a href="https://github.com/mihkap185/tesseract-chess/releases/download/v1.0/tesseract-1.0-windows-x64-avx2.exe"><span class="name">tesseract-1.0-windows-x64-avx2.exe</span><span class="what">Windows, most CPUs</span><span class="size">2.1 MB</span><span class="circle-arrow" aria-hidden="true">↓</span></a>
           <a href="https://github.com/mihkap185/tesseract-chess/releases/download/v1.0/tesseract-1.0-windows-x64-sse41.exe"><span class="name">tesseract-1.0-windows-x64-sse41.exe</span><span class="what">Windows, older CPUs</span><span class="size">2.1 MB</span><span class="circle-arrow" aria-hidden="true">↓</span></a>
           <a href="https://github.com/mihkap185/tesseract-chess/releases/download/v1.0/tesseract-1.0-linux-x64-avx2"><span class="name">tesseract-1.0-linux-x64-avx2</span><span class="what">Linux, most CPUs</span><span class="size">3.6 MB</span><span class="circle-arrow" aria-hidden="true">↓</span></a>
           <a href="https://github.com/mihkap185/tesseract-chess/releases/download/v1.0/tesseract-1.0-linux-x64-sse41"><span class="name">tesseract-1.0-linux-x64-sse41</span><span class="what">Linux, older CPUs</span><span class="size">3.6 MB</span><span class="circle-arrow" aria-hidden="true">↓</span></a>
         </nav>
         <div class="build"><code id="build-cmd">git clone https://github.com/mihkap185/tesseract-chess &amp;&amp; cd tesseract-chess &amp;&amp; make</code><button type="button" id="copy-build">Copy</button></div>
+        <div class="dl-h" id="download-mihir"><h3>Mihir bot</h3><p>Plays like Mihir, mistakes included. Everything is built in. GPL-3.0, built on <a href="https://github.com/CSSLab/maia2" target="_blank" rel="noopener">Maia-2</a> and <a href="https://github.com/CSSLab/maia4all" target="_blank" rel="noopener">Maia4All</a>.</p></div>
+        <nav class="dl" aria-label="Mihir bot release files">
+          <a href="https://github.com/mihkap185/tesseract-chess/releases/download/mihir-bot-v1.0/mihir-bot-1.0-windows-x64.exe"><span class="name">mihir-bot-1.0-windows-x64.exe</span><span class="what">Windows</span><span class="size">45 MB</span><span class="circle-arrow" aria-hidden="true">↓</span></a>
+          <a href="https://github.com/mihkap185/tesseract-chess/releases/download/mihir-bot-v1.0/mihir-bot-1.0-linux-x64"><span class="name">mihir-bot-1.0-linux-x64</span><span class="what">Linux</span><span class="size">46 MB</span><span class="circle-arrow" aria-hidden="true">↓</span></a>
+        </nav>
       </div>
     </section>
   </main>

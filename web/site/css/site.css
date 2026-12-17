@@ -511,3 +511,10 @@ details.history summary:hover { background: #1b1f27; }
 /* Mihir bot: two picture tiles, centred */
 .tiles.two { grid-template-columns: repeat(2, 1fr); max-width: 900px; margin-left: auto; margin-right: auto; }
 @media (max-width: 1000px) { .tiles.two { grid-template-columns: 1fr; } }
+
+/* Download: one list per program */
+.dl-h { margin: 56px auto 0; max-width: 960px; display: flex; align-items: baseline; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+.dl-h h3 { margin: 0; font-size: 24px; font-weight: 400; letter-spacing: -.01em; }
+.dl-h p { margin: 0; font-size: 14px; color: var(--page-muted); }
+.dl-h a { color: var(--accent); }
+.dl-h + .dl { margin-top: 16px; }
