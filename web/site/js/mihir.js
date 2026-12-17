@@ -7,9 +7,9 @@ const SHOTS = [
     note: 'There is a free pawn on g7. Mihir takes it, and Black takes on e4 with check. The bot saw that coming.',
   },
   {
-    fen: 'r4rk1/5ppp/2P2b2/6q1/B2N4/P1P3Pb/2Q2P1P/R4RK1', played: 'Rfe1', best: 'Rfd1',
-    moves: [['Rfe1', 'f1e1', 49], ['Rfd1', 'f1d1', 30], ['f4', 'f2f4', 7], ['Nf3', 'd4f3', 7]],
-    note: 'Two rook moves that look the same. Mihir picks the one that loses a bishop, and so does the bot.',
+    fen: 'r3k2r/1ppbnp2/p1p4p/4q1p1/4P3/2N1B2P/PPP2PP1/R2Q1RK1', played: 'Bd4', best: 'Bd4',
+    moves: [['Bd4', 'e3d4', 88], ['f4', 'f2f4', 4], ['Qd4', 'd1d4', 3], ['Re1', 'f1e1', 1]],
+    note: 'Black\'s queen and rook are on the same diagonal. Mihir skewers them and wins the rook. The bot expected it.',
   },
   {
     fen: '4r1k1/5pp1/1pp2n1p/8/1P1pP3/rP1N1P2/6PP/1R2K2R', played: 'Kd2', best: 'Kd2',
