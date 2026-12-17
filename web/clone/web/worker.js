@@ -64,8 +64,9 @@ function answer({ start, moves }) {
   let p = core.book(r.fen), source = 'book';
   if (!p) {
     source = 'network';
-    p = core.network(r.fen, moves[moves.length - 1], r.moves);
-    p = core.care(p, (m) => winAfter(start, moves.concat(m)));
+    const early = !start && moves.length < 10;
+    p = core.network(r.fen, moves[moves.length - 1], r.moves, early);
+    p = core.care(p, (m) => winAfter(start, moves.concat(m)), early ? r.fen : null);
   }
   const out = { list: Object.entries(p).filter(([m]) => r.moves.includes(m)).sort((a, b) => b[1] - a[1]), source };
   if (done.size > 500) done.clear();

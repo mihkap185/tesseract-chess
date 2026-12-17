@@ -69,5 +69,5 @@ if __name__ == "__main__":
         if color != key.split()[1]: raise SystemExit("colour mismatch")
         if k in out: print("same position twice, en passant differs:", k)
         out[k] = {m: round(w / t, 4) for m, w in b.moves[color, key].most_common()}
-    json.dump(dict(elo=c["elo"], share=SHARE, tuned=TUNED, care=CARE, bytes={n: (OUT / f"{n}.bin").stat().st_size for n in ("rapid", "enriched")}, vocab=list(VOCAB), book=out), open(OUT / "clone.json", "w"), separators=(",", ":"))
+    json.dump(dict(elo=c["elo"], share=SHARE, earlyShare=0.5, homeNeeds=8, tuned=TUNED, care=CARE, bytes={n: (OUT / f"{n}.bin").stat().st_size for n in ("rapid", "enriched")}, vocab=list(VOCAB), book=out), open(OUT / "clone.json", "w"), separators=(",", ":"))
     print("book positions:", len(out), (OUT / "clone.json").stat().st_size)

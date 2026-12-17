@@ -263,7 +263,7 @@ const vsClone = () => game.opp === 'clone';
 const oppName = () => (vsClone() ? 'Mihir' : 'Tesseract');
 
 // ---------- Mihir's clone: a bot that predicts his moves (its own worker, downloaded only when first used) ----------
-const CLONE_V = 1; // bump when anything in /clone/ changes
+const CLONE_V = 2; // bump when anything in /clone/ changes
 const clone = { worker: null, state: 'off', got: 0, total: 0, id: 0, calls: new Map() }; // state: off, loading, ready, error
 function askClone(start, moves, done, failed) {
   if (!clone.worker) {

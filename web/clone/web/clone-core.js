@@ -51,10 +51,10 @@
       return Array.from({ length: people }, (_, p) => softmax(z.subarray(1880 * p, 1880 * (p + 1))));
     }
     // { move: chance } from the two networks
-    network(fen, last, legal) {
+    network(fen, last, legal, early = false) {
       planes(fen, last, this.mod.HEAPF32.subarray(this.inp / 4, this.inp / 4 + 64 * 18));
       const [plain, tuned] = this.run(this.rapid, 2), [me] = this.run(this.enriched, 1);
-      const { share, tuned: t } = this.info, black = fen.split(' ')[1] === 'b', p = {};
+      const { tuned: t } = this.info, share = early ? this.info.earlyShare : this.info.share, black = fen.split(' ')[1] === 'b', p = {};
       let sum = 0;
       for (const m of legal) {
         const i = this.index.get(black ? flipMove(m) : m);
@@ -64,9 +64,21 @@
       return p;
     }
     book(fen) { return this.info.book[fen.split(' ').slice(0, 3).join(' ')] || null; }
+    // The networks never trained on the first 10 half-moves, and like to put a knight straight back where it started.
+    // He did that once in 925 early moves, so it is only allowed when everything else is clearly worse.
+    goesHome(fen, m) {
+      const rows = fen.split(' ')[0].split('/'), at = (s) => { let f = 0; for (const ch of rows[8 - s[1]]) { if (/\d/.test(ch)) f += +ch; else { if (f === FILES.indexOf(s[0])) return ch; f++; } if (f > FILES.indexOf(s[0])) return null; } return null; };
+      const pc = at(m.slice(0, 2)), to = FILES.indexOf(m[2]);
+      return (pc >= 'a' ? m[3] === '8' && 'rnbqkbnr'[to] === pc : m[3] === '1' && 'RNBQKBNR'[to] === pc);
+    }
     // Make moves that throw the game away less likely, as often as he avoids them. lost(m) = winning chances after m.
-    care(p, winAfter) {
-      const ms = Object.keys(p).filter((m) => p[m] > 0.01), v = ms.map(winAfter), best = Math.max(...v);
+    care(p, winAfter, earlyFen = null) {
+      const home = (m) => !!earlyFen && this.goesHome(earlyFen, m), all = Object.keys(p);
+      const rest = 1 - all.filter(home).reduce((a, m) => a + p[m], 0);
+      let ms = all.filter((m) => p[m] > (home(m) ? 0.01 : 0.01 * rest));
+      const val = new Map(ms.map((m) => [m, winAfter(m)])), other = Math.max(...ms.filter((m) => !home(m)).map((m) => val.get(m)));
+      ms = ms.filter((m) => !home(m) || val.get(m) > other + this.info.homeNeeds);
+      const v = ms.map((m) => val.get(m)), best = Math.max(...v);
       const q = ms.map((m, i) => p[m] * Math.exp(-this.info.care * (best - v[i]))), s = q.reduce((a, b) => a + b, 0);
       return Object.fromEntries(ms.map((m, i) => [m, q[i] / s]));
     }
