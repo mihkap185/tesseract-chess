@@ -42,3 +42,12 @@ Networks and method: [Maia-2](https://github.com/CSSLab/maia2) and [Maia4All](ht
 ## Browser version (`web/`)
 Two networks instead of three, weights rounded to 8 bits (41 MB), rapid only. Scores: `src/one_network.py`, `src/check_web_recipe.py`.
 Rebuild: `src/export_web.py`, `web/build.sh`, `src/check_web.py`, `node web/check.js` (must say PASS), `web/install.sh ~/tesseract-chess`.
+
+## Download version (`native/`)
+The browser version as a UCI engine for chess apps (Cute Chess, Arena, En Croissant, ...): same networks, same book,
+same mistake correction, built into one file (about 44 MB). `native/net.cpp` is `web/net.cpp` without WebAssembly;
+keep the two in step. `native/clone.txt` comes from `site/clone/clone.json` (`python3 native/make_data.py`).
+Build: `make -C native` (Windows and Linux files: the `mihir-bot` GitHub workflow).
+Options: `TopMoveOnly` (always play his most likely move instead of drawing one), `Seed` (repeatable games).
+Checked against the website code: the same chances to within 1e-6 on 366 positions (networks only), and the same
+full answers on 80 positions (book, networks and mistake correction).

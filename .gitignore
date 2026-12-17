@@ -10,3 +10,5 @@ data/
 *.o
 *.d
 !web/site/data/
+web/clone/native/mihir-bot
+web/clone/native/mihir-bot-*
