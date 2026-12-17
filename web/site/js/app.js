@@ -1133,8 +1133,13 @@ function play(uci) {
     game.turnStart = Date.now();
   }
   game.moves.push(uci);
-  selected = null;
+  // Tesseract moved while you had a piece picked up (to premove): keep it picked up, unless it was captured,
+  // so your next click finishes the move instead of being lost
+  const keep = selected && vsEngine() && mover !== game.user && selected !== uci.slice(2, 4)
+    && parseFen(rules(game.start, game.moves).fen).board[selected]?.[0] === game.user;
+  if (!keep) selected = null;
   game.result = outcome(game.start, game.moves);
+  if (game.result) selected = null;
   if (mode === 'play') sound(capture ? 'capture' : 'move');
   persist();
   render();
