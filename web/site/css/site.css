@@ -507,3 +507,7 @@ details.history summary:hover { background: #1b1f27; }
 
 /* keep the three engine numbers on one line even when a caption is shorter */
 .tile p { min-height: 2.9em; }
+
+/* Mihir bot: two picture tiles, centred */
+.tiles.two { grid-template-columns: repeat(2, 1fr); max-width: 900px; margin-left: auto; margin-right: auto; }
+@media (max-width: 1000px) { .tiles.two { grid-template-columns: 1fr; } }

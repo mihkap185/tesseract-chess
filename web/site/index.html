@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500&family=Newsreader:ital,opsz,wght@1,6..72,400&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/site.css?v=26" />
+  <link rel="stylesheet" href="/css/site.css?v=27" />
 </head>
 <body>
   <header class="nav">
@@ -332,10 +332,24 @@
       <div class="wrap">
         <h2 class="h-section">Inside the Mihir bot.</h2>
         <p class="lede-c">Tesseract looks for the best move. This one guesses what Mihir would play, mistakes included.</p>
-        <dl class="big-facts">
-          <div><dt>18,334</dt><dd>positions from Mihir's own games that it learned from</dd></div>
-          <div><dt>54%</dt><dd>of his moves guessed exactly, in games it had never seen</dd></div>
-        </dl>
+        <div class="tiles two">
+          <figure class="tile" style="margin:0">
+            <canvas id="pic-positions" aria-label="Picture: a wall of small chessboards, one picked out in blue"></canvas>
+            <div class="tile-body">
+              <span class="label">Learning</span>
+              <div class="num">18,334</div>
+              <p>positions from Mihir's own games that it learned from.</p>
+            </div>
+          </figure>
+          <figure class="tile" style="margin:0">
+            <canvas id="pic-guesses" aria-label="Picture: 100 squares, 54 of them blue"></canvas>
+            <div class="tile-body">
+              <span class="label">Accuracy</span>
+              <div class="num">54%</div>
+              <p>of his moves guessed exactly, in games it had never seen.</p>
+            </div>
+          </figure>
+        </div>
         <div class="facts-cta"><button type="button" class="pill pill-light" data-play-opp="clone">Play the Mihir bot</button></div>
       </div>
     </section>
@@ -382,7 +396,7 @@
   </footer>
 
   <script src="/engine/tesseract.js"></script>
-  <script type="module" src="/js/app.js?v=32"></script>
-  <script type="module" src="/js/pictures.js"></script>
+  <script type="module" src="/js/app.js?v=33"></script>
+  <script type="module" src="/js/pictures.js?v=2"></script>
 </body>
 </html>

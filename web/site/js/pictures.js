@@ -110,11 +110,61 @@ function printTree(canvas) {
   matrix(g, a, w, h, cell, '#e6e9ee', (x, y) => (acc[y * w + x] ? ACCENT : '#e6e9ee'));
 }
 
+// ---- Mihir bot: a wall of small boards (positions from his games), one picked out in the accent ----
+function printPositions(canvas) {
+  const H = canvas.clientHeight || 240;
+  const { g, W } = fit(canvas, H);
+  g.clearRect(0, 0, W, H);
+  const cell = 6, w = Math.floor(W / cell), h = Math.floor(H / cell);
+  const a = new Float32Array(w * h).fill(1), acc = new Int8Array(w * h);
+  const m = 6, step = m + 2;
+  const nx = Math.floor((w - 2) / step), ny = Math.floor((h - 2) / step);
+  const ox = Math.floor((w - nx * step + 2) / 2), oy = Math.floor((h - ny * step + 2) / 2);
+  const r = rng(23);
+  const pick = [Math.floor(nx / 2), Math.floor(ny / 2)];
+  for (let by = 0; by < ny; by++) for (let bx = 0; bx < nx; bx++) {
+    const hot = bx === pick[0] && by === pick[1];
+    const d = Math.hypot((bx - (nx - 1) / 2) / (nx / 2), (by - (ny - 1) / 2) / (ny / 2));
+    const fade = hot ? 1 : Math.max(0.18, 1 - d * 0.75);
+    for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) {
+      const piece = r() < 0.3;
+      const v = piece ? 0.08 : (x + y) % 2 ? 0.72 : 0.86;
+      const i = (oy + by * step + y) * w + ox + bx * step + x;
+      a[i] = 1 - (1 - v) * fade;
+      if (hot && piece) acc[i] = 1;
+    }
+  }
+  matrix(g, a, w, h, cell, '#e6e9ee', (x, y) => (acc[y * w + x] ? ACCENT : '#e6e9ee'));
+}
+
+// ---- Mihir bot: 100 of his moves, the 54 it guessed exactly in the accent ----
+function printGuesses(canvas) {
+  const H = canvas.clientHeight || 240;
+  const { g, W } = fit(canvas, H);
+  g.clearRect(0, 0, W, H);
+  const cell = 6, w = Math.floor(W / cell), h = Math.floor(H / cell);
+  const a = new Float32Array(w * h).fill(1), acc = new Int8Array(w * h);
+  const b = 2, step = b + 1, n = 10;
+  const ox = Math.floor((w - n * step + 1) / 2), oy = Math.floor((h - n * step + 1) / 2);
+  for (let k = 0; k < n * n; k++) {
+    const col = k % n, row = n - 1 - Math.floor(k / n); // fill from the bottom row up
+    const hit = k < 54;
+    for (let y = 0; y < b; y++) for (let x = 0; x < b; x++) {
+      const i = (oy + row * step + y) * w + ox + col * step + x;
+      a[i] = hit ? 0.02 : 0.74;
+      if (hit) acc[i] = 1;
+    }
+  }
+  matrix(g, a, w, h, cell, '#e6e9ee', (x, y) => (acc[y * w + x] ? ACCENT : '#e6e9ee'));
+}
+
 // ---- draw the tiles lazily, one per frame, each isolated ----
 const jobs = [
   ['pic-knight', (c) => printNet(c)],
   ['pic-chart', (c) => printChart(c)],
   ['pic-speed', (c) => printTree(c)],
+  ['pic-positions', (c) => printPositions(c)],
+  ['pic-guesses', (c) => printGuesses(c)],
 ];
 function drawAll() {
   jobs.forEach(([id, draw], i) => {
