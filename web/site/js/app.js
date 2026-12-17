@@ -496,7 +496,7 @@ function renderIdeas() {
 }
 
 // ---------- game review: every position of the game, scored by full-strength Tesseract (its own worker) ----------
-const REVIEW_MS = 300;
+const REVIEW_MS = 800; // per position: deeper than before so the move labels match Lichess more often
 const rv = { worker: null, ready: false, job: null };
 function startReviewWorker() {
   if (rv.worker) rv.worker.terminate();
@@ -559,7 +559,7 @@ function onReviewLine(line) {
   }
 }
 // Lichess's formulas: chance of winning from an evaluation, and how accurate a move was from the drop in it
-const winPct = (cp) => 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * Math.max(-1500, Math.min(1500, cp)))) - 1);
+const winPct = (cp) => 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * Math.max(-1000, Math.min(1000, cp)))) - 1);
 const CLS = { inaccuracy: { glyph: '?!', name: 'Inaccuracy' }, mistake: { glyph: '?', name: 'Mistake' }, blunder: { glyph: '??', name: 'Blunder' } };
 function reviewMoves() {
   const r = ana.review;
@@ -577,6 +577,27 @@ function reviewMoves() {
   }
   return out;
 }
+// Lichess's game accuracy: the average of (a) a mean weighted by how swingy the position was and
+// (b) a harmonic mean, which a few very bad moves pull down hard. A plain average flatters blunders.
+function gameAccuracy(mv) {
+  const n = mv.length;
+  const wp = ana.review.evals.slice(0, n + 1).map(winPct); // White's winning chances before each move and after the last
+  const size = Math.max(2, Math.min(8, Math.floor(n / 10)));
+  const sd = (xs) => { const m = xs.reduce((a, b) => a + b, 0) / xs.length; return Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / xs.length); };
+  const windows = [];
+  for (let k = 0; k < size - 2; k++) windows.push(wp.slice(0, size));
+  for (let k = 0; k + size <= wp.length; k++) windows.push(wp.slice(k, k + size));
+  const weights = windows.map((xs) => Math.min(12, Math.max(0.5, sd(xs))));
+  const res = {};
+  for (const c of ['w', 'b']) {
+    const mine = mv.map((m, i) => [m.acc, weights[i] ?? 0.5, m.color]).filter((x) => x[2] === c);
+    if (!mine.length) { res[c] = null; continue; }
+    const weighted = mine.reduce((a, x) => a + x[0] * x[1], 0) / mine.reduce((a, x) => a + x[1], 0);
+    const harmonic = mine.length / mine.reduce((a, x) => a + 1 / Math.max(1, x[0]), 0);
+    res[c] = (weighted + harmonic) / 2;
+  }
+  return res;
+}
 function renderReview() {
   const box = $('review');
   const show = mode === 'analysis' && ana.review && ana.review.key === lineKey(ana.start, ana.main);
@@ -589,11 +610,12 @@ function renderReview() {
   bar.hidden = r.done;
   bar.querySelector('i').style.width = ((doneN / (n + 1)) * 100).toFixed(1) + '%';
   const mv = reviewMoves();
+  const accs = gameAccuracy(mv);
   const sides = $('review-sides');
   sides.innerHTML = '';
   for (const c of ['w', 'b']) {
     const mine = mv.filter((m) => m.color === c);
-    const acc = mine.length ? mine.reduce((a, m) => a + m.acc, 0) / mine.length : null;
+    const acc = accs[c];
     const count = (k) => mine.filter((m) => m.cls === k).length;
     const name = game.opp === 'human' || !sameLine(game.moves, ana.main, Math.max(game.moves.length, ana.main.length)) || game.start !== ana.start ? (c === 'w' ? 'White' : 'Black') : c === game.user ? 'You' : oppName();
     const d = document.createElement('div');
