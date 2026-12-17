@@ -13,14 +13,24 @@ comes only from Tesseract's own self-play (no Stockfish or other engines' data o
 
 ## Download
 
-Binaries for Windows and Linux (x86-64) are on the [Releases](../../releases) page:
+Binaries are on the [Releases](../../releases) page ([Tesseract 1.0](../../releases/tag/v1.0)):
 
-| File | CPU |
+| File | For |
 |---|---|
-| `*-avx2` | Most CPUs since about 2015 (Intel Haswell / AMD Zen or newer). Use this one if it runs. |
-| `*-sse41` | Older x86-64 CPUs. |
+| `*-windows-x64-avx2.exe`, `*-linux-x64-avx2` | Most CPUs since about 2015 (Intel Haswell / AMD Zen or newer). Use this one if it runs. |
+| `*-windows-x64-sse41.exe`, `*-linux-x64-sse41` | Older x86-64 CPUs. |
+| `tesseract-1.0-macos` | Any Mac (one file for Apple Silicon and Intel). |
 
-On macOS, build from source (Apple Silicon uses NEON).
+On a Mac or Linux, make the download runnable once: `chmod +x <file>`. On a Mac, also run
+`xattr -d com.apple.quarantine <file>`, because the files are not signed by Apple.
+
+### Mihir bot
+
+The website's Mihir bot (a bot that plays like Mihir, mistakes included) is also a UCI engine:
+[Mihir bot 1.0](../../releases/tag/mihir-bot-v1.0) for Windows, Linux, and Mac (Apple Silicon or Intel), about 45 MB
+each with everything built in. GPL-3.0, built on [Maia-2](https://github.com/CSSLab/maia2) and
+[Maia4All](https://github.com/CSSLab/maia4all). Source and details: [`web/clone`](web/clone#download-version-native).
+Build it yourself with `make -C web/clone/native`.
 
 ## Strength
 
