@@ -44,9 +44,27 @@ jobs:
           name: windows-${{ matrix.arch.name }}
           path: tesseract-1.0-windows-x64-${{ matrix.arch.name }}.exe
 
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: build a universal file (Apple Silicon + Intel)
+        run: |
+          M=-mmacosx-version-min=11.0
+          make -j4 CXX=clang++ ARCH="-arch arm64 -mcpu=apple-m1 $M" LDFLAGS="-flto -pthread -arch arm64 $M" BUILD=build-arm EXE=t-arm64
+          make -j4 CXX=clang++ ARCH="-arch x86_64 -march=x86-64-v2 $M" LDFLAGS="-flto -pthread -arch x86_64 $M" BUILD=build-x86 EXE=t-x86_64
+          lipo -create t-arm64 t-x86_64 -output tesseract-1.0-macos
+      - run: ./tesseract-1.0-macos bench
+      - name: bench the Intel half too (needs Rosetta)
+        run: if arch -x86_64 /usr/bin/true 2>/dev/null; then arch -x86_64 ./tesseract-1.0-macos bench; else echo "no Rosetta on this runner"; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: tesseract-1.0-macos
+
   release:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [linux, windows]
+    needs: [linux, windows, macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

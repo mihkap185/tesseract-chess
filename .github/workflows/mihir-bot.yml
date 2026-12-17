@@ -46,9 +46,26 @@ jobs:
           name: windows
           path: web/clone/native/mihir-bot-1.0-windows-x64.exe
 
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      # two files, not one universal file: that would carry the 42 MB of networks twice
+      - run: make -C web/clone/native ARCH="-arch arm64 -mcpu=apple-m1 -mmacosx-version-min=11.0" LDFLAGS="-pthread -arch arm64 -mmacosx-version-min=11.0" EXE=mihir-bot-1.0-macos-apple-silicon
+      - run: make -C web/clone/native ARCH="-arch x86_64 -march=x86-64-v2 -mmacosx-version-min=11.0" LDFLAGS="-pthread -arch x86_64 -mmacosx-version-min=11.0" EXE=mihir-bot-1.0-macos-intel
+      - name: answers like a UCI engine
+        run: |
+          q='uci\nisready\nposition startpos moves e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 c1e3\ngo wtime 60000 btime 60000\nquit\n'
+          out=$(printf "$q" | web/clone/native/mihir-bot-1.0-macos-apple-silicon); echo "$out"; echo "$out" | grep -q '^bestmove [a-h][1-8][a-h][1-8]'
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then out=$(printf "$q" | arch -x86_64 web/clone/native/mihir-bot-1.0-macos-intel); echo "$out"; echo "$out" | grep -q '^bestmove [a-h][1-8][a-h][1-8]'; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: web/clone/native/mihir-bot-1.0-macos-*
+
   release:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [linux, windows]
+    needs: [linux, windows, macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
