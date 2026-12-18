@@ -114,9 +114,10 @@ img { display: block; }
 .board.busy .pc { cursor: default; }
 
 .promo { position: absolute; inset: 0; z-index: 20; background: rgba(0,0,0,.55); display: grid; place-items: center; }
-.promo div { display: flex; background: var(--tile); box-shadow: 0 0 0 1px #2a2f39; }
-.promo button { width: clamp(56px, 9vw, 84px); aspect-ratio: 1; display: grid; place-items: center; }
-.promo button:hover { background: #1b1f27; }
+.promo div { display: flex; gap: 4px; padding: 4px; background: #2a2f39; box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+/* light squares, so Black's pieces are as easy to see as White's (whatever the board theme) */
+.promo button { width: clamp(56px, 9vw, 84px); aspect-ratio: 1; display: grid; place-items: center; background: #e6e9ee; }
+.promo button:hover, .promo button:focus-visible { background: #b9d3ff; outline: none; }
 .promo img { width: 86%; }
 
 .over { position: absolute; left: 0; right: 0; bottom: 0; z-index: 15; background: rgba(0,0,0,.82); padding: 22px 24px; display: flex;
