@@ -119,6 +119,31 @@ void Position::set_fen(const std::string& fen) {
     if (NNUE::enabled()) NNUE::refresh(*this, accs[0]);
 }
 
+bool Position::valid_fen(const std::string& fen) {
+    std::istringstream in(fen);
+    std::string placement, side;
+    in >> placement >> side;
+    int r = 7, f = 0, kings[2] = {0, 0};
+    for (char c : placement) {
+        if (c == '/') {
+            if (f != 8 || --r < 0) return false;
+            f = 0;
+        } else if (c >= '1' && c <= '8') f += c - '0';
+        else {
+            if (!strchr(PieceChars, c)) return false;
+            if ((c == 'P' || c == 'p') && (r == 0 || r == 7)) return false;
+            kings[0] += c == 'K';
+            kings[1] += c == 'k';
+            f++;
+        }
+        if (f > 8) return false;
+    }
+    if (r != 0 || f != 8 || kings[0] != 1 || kings[1] != 1 || (side != "w" && side != "b")) return false;
+    Position p;
+    p.set_fen(placement + (side == "w" ? " b" : " w") + " - - 0 1");
+    return !p.in_check();
+}
+
 std::string Position::fen() const {
     std::string f;
     for (int r = 7; r >= 0; r--) {

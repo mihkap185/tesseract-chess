@@ -39,6 +39,7 @@ enum GenType { GEN_NOISY, GEN_QUIET, GEN_ALL };
 class Position {
 public:
     void set_fen(const std::string& fen);
+    static bool valid_fen(const std::string& fen);  // one king each, no pawns on the back ranks, side not to move not in check
     std::string fen() const;
     void print() const;
 

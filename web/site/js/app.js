@@ -177,6 +177,26 @@ function outcome(start, moves) {
 }
 
 // ---------- PGN / FEN reading ----------
+// why a FEN can't be used, or null if it is fine. Checked before the engine sees it: it assumes legal positions.
+function fenProblem(fen) {
+  const [placement, turn] = fen.split(' ');
+  const rows = placement.split('/');
+  const width = (row) => [...row].reduce((n, ch) => n + (/[1-8]/.test(ch) ? +ch : 1), 0);
+  if (rows.length !== 8 || !/^[pnbrqkPNBRQK1-8/]+$/.test(placement) || rows.some((r) => width(r) !== 8) || !/^[wb]$/.test(turn)) return 'That FEN could not be read.';
+  if (placement.split('K').length !== 2 || placement.split('k').length !== 2) return 'Not a legal position: each side needs exactly one king.';
+  if (/[pP]/.test(rows[0] + rows[7])) return 'Not a legal position: pawns cannot stand on the first or last rank.';
+  if (rules([placement, turn === 'w' ? 'b' : 'w', '- - 0 1'].join(' '), []).check) return `Not a legal position: ${turn === 'w' ? 'Black' : 'White'} is in check, but it is ${turn === 'w' ? "White's" : "Black's"} move.`;
+  return null;
+}
+const FIGURINES = { '♔': 'K', '♕': 'Q', '♖': 'R', '♗': 'B', '♘': 'N', '♙': '', '♚': 'K', '♛': 'Q', '♜': 'R', '♝': 'B', '♞': 'N', '♟': '' };
+// moves written with more detail than needed ("Ng1f3", "e2-e4", "ed5"): accepted when only one legal move fits
+function looseMove(r, tok) {
+  const m = tok.match(/^([KQRBN]?)([a-h]?[1-8]?)[x:-]?([a-h][1-8])=?([QRBN])?$/);
+  if (!m) return null;
+  const board = parseFen(r.fen).board;
+  const fits = r.moves.filter((u) => board[u.slice(0, 2)][1] === (m[1] || 'P') && u.slice(0, 2).includes(m[2]) && u.slice(2, 4) === m[3] && (u[4] || '') === (m[4] || '').toLowerCase());
+  return fits.length === 1 ? fits[0] : null;
+}
 function readGame(text) {
   text = text.trim();
   if (!text) return { error: 'Paste a PGN or a FEN first.' };
@@ -184,16 +204,20 @@ function readGame(text) {
   if (/^[pnbrqkPNBRQK1-8]+(\/[pnbrqkPNBRQK1-8]+){7}(\s|$)/.test(text)) {
     const f = text.split(/\s+/);
     const fen = [f[0], f[1] || 'w', f[2] || '-', f[3] || '-', f[4] || '0', f[5] || '1'].join(' ');
-    const r = rules(fen, []);
-    return r.ok ? { start: fen === START ? null : fen, moves: [] } : { error: 'That FEN is not a legal position.' };
+    const problem = fenProblem(fen);
+    return problem ? { error: problem } : { start: fen === START ? null : fen, moves: [] };
   }
+  // a file with several games: read the first one
+  const games = text.split(/(?=^\s*\[Event\s)/m).filter((g) => g.trim());
+  text = games[0];
   let start = null;
   const fenTag = text.match(/\[FEN\s+"([^"]+)"\]/i);
-  if (fenTag) { start = fenTag[1].trim(); if (!rules(start, []).ok) return { error: 'The FEN in that PGN is not a legal position.' }; if (start === START) start = null; }
+  if (fenTag) { start = fenTag[1].trim(); if (fenProblem(start)) return { error: 'The FEN in that PGN is not a legal position.' }; if (start === START) start = null; }
   let body = text.replace(/\[[^\]]*\]/g, ' ').replace(/\{[^}]*\}/g, ' ').replace(/;[^\n]*/g, ' ');
   let prev;
   do { prev = body; body = body.replace(/\([^()]*\)/g, ' '); } while (body !== prev);
-  body = body.replace(/\$\d+/g, ' ').replace(/\d+\.(\.\.)?/g, ' ').replace(/(1-0|0-1|1\/2-1\/2|\*)/g, ' ');
+  body = body.replace(/[♔-♟]/g, (ch) => FIGURINES[ch]).replace(/\uFE0E|\uFE0F/g, '').replace(/…/g, '...').replace(/[‐-―−]/g, '-').replace(/\be\.\s?p\.?/g, ' ');
+  body = body.replace(/\$\d+/g, ' ').replace(/(^|\s)\d+\s*\.[\s.]*/g, ' ').replace(/(^|\s)(1-0|0-1|1\/2-1\/2|\*)(?=\s|$)/g, ' ');
   const toks = body.split(/\s+/).filter(Boolean);
   const norm = (s) => s.replace(/[+#!?]/g, '').replace(/0-0-0/g, 'O-O-O').replace(/0-0/g, 'O-O').replace(/^([a-h][18])([QRBN])$/, '$1=$2').replace(/^([a-h]x[a-h][18])([QRBN])$/, '$1=$2');
   const moves = [];
@@ -203,13 +227,13 @@ function readGame(text) {
     if (/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(tok) && r.moves.includes(tok)) mv = tok;
     else {
       const want = norm(tok);
-      mv = r.moves.find((u) => toSan(r, u, null) === want) || null;
+      mv = r.moves.find((u) => toSan(r, u, null) === want) || looseMove(r, want);
     }
     if (!mv) return moves.length ? { start, moves, warning: `Stopped at "${tok}" (move ${moves.length + 1}): not a legal move there.` } : { error: `Could not read "${tok}" as a move.` };
     moves.push(mv);
   }
   if (!moves.length && !start) return { error: 'No moves found in that text.' };
-  return { start, moves };
+  return { start, moves, note: games.length > 1 ? `That text has ${games.length} games: this is the first.` : '' };
 }
 
 // what is on the board right now
@@ -928,6 +952,7 @@ function renderStatus() {
 function showOver() {
   document.querySelector('.over')?.remove();
   if (!game.result || mode !== 'play') return;
+  document.querySelector('.promo')?.remove(); // e.g. time ran out while choosing a piece
   const { winner, why } = game.result;
   const head = winner === null ? 'Draw.' : !vsEngine() ? `${colorName(winner)} wins.` : winner === game.user ? 'You win.' : `${oppName()} wins.`;
   const box = document.createElement('div');
@@ -1251,7 +1276,7 @@ function nextPuzzle(id = null) {
     if (!pool.length) { pzSeen.clear(); pool = pz.list; }
     p = pool[Math.floor(Math.random() * pool.length)];
   }
-  pz.cur = p; pz.moves = []; pz.failed = false; pz.hint = false; pz.rated = false;
+  pz.cur = p; pz.moves = []; pz.failed = pz.missed = false; pz.hint = false; pz.rated = false; pz.msg = '';
   pz.color = parseFen(p.fen).turn === 'w' ? 'b' : 'w'; // the solver answers the mistake
   pz.state = 'intro';
   setFlip(pz.color === 'b');
@@ -1289,7 +1314,7 @@ function pzMove(uci) {
   const mates = after.check && !after.moves.length;
   selected = null;
   if (uci !== want && !mates) {
-    pz.failed = true;
+    pz.failed = pz.missed = true;
     ratePuzzle(false);
     pz.msg = 'Not the move. Try again, or look at the solution.';
     sound('capture');
@@ -1301,7 +1326,7 @@ function pzMove(uci) {
   if (mates || pz.moves.length >= p.moves.length) {
     pz.state = 'done';
     ratePuzzle(!pz.failed);
-    pz.msg = pz.failed ? 'Solved, after a miss.' : 'Solved!';
+    pz.msg = pz.missed ? 'Solved, after a miss.' : pz.hint ? 'Solved, with a hint.' : 'Solved!';
     render();
     return true;
   }
@@ -1340,11 +1365,11 @@ function renderPuzzle() {
   $('pz-meta').textContent = pz.rated || pz.state !== 'solving' && pz.state !== 'intro' ? `Puzzle #${pz.cur.id + 1} · rated ${pz.cur.rating}` : `Puzzle #${pz.cur.id + 1}`;
   let msg;
   if (pz.state === 'intro') msg = `${colorName(pz.color === 'w' ? 'b' : 'w')} is about to make a mistake…`;
-  else if (pz.state === 'solving') msg = pz.msg && pz.moves.length > 1 || pz.failed ? pz.msg : `Find the best move for ${colorName(pz.color)}.`;
+  else if (pz.state === 'solving') msg = pz.msg && (pz.moves.length > 1 || pz.failed) ? pz.msg : `Find the best move for ${colorName(pz.color)}.`;
   else msg = pz.msg;
   const el = $('pz-msg');
   el.textContent = msg || '';
-  el.className = 'pz-msg' + (pz.state === 'done' ? (pz.failed ? '' : ' good') : pz.failed && pz.state === 'solving' ? ' bad' : '');
+  el.className = 'pz-msg' + (pz.state === 'done' ? (pz.failed ? '' : ' good') : pz.failed && pz.msg && pz.state === 'solving' ? ' bad' : '');
   $('pz-hint').disabled = $('pz-show').disabled = pz.state !== 'solving';
   $('pz-next').classList.toggle('ready', pz.state === 'done' || pz.state === 'shown');
 }
@@ -1602,6 +1627,7 @@ function startFrom(start, user) {
   game.tc = tcOf(settings.tc);
   game.clock = game.tc ? { w: game.tc.base, b: game.tc.base } : null;
   game.clockHist = [];
+  game.recorded = false;
   game.turnStart = Date.now();
   game.result = rulesMod ? outcome(start, []) : null;
   mode = 'play';
@@ -1632,7 +1658,8 @@ function canTakeBack() {
 function undo() {
   if (thinking || !canTakeBack()) return;
   document.querySelector('.over')?.remove();
-  game.result = null;
+  document.querySelector('.promo')?.remove();
+  game.result = null; game.recorded = false;
   premove = null;
   const back = () => { game.moves.pop(); const c = game.clockHist?.pop(); if (c && game.clock) game.clock = c; };
   back();
@@ -1791,7 +1818,7 @@ $('import-go').onclick = () => {
   if (res.error) { msg.textContent = res.error; msg.className = 'import-msg bad'; return; }
   openAnalysis(res.start, res.moves, 0);
   ana.ply = res.moves.length;
-  msg.textContent = res.warning || (res.moves.length ? `Imported ${res.moves.length} ${res.moves.length === 1 ? 'move' : 'moves'}.` : 'Position loaded.');
+  msg.textContent = res.warning || res.note || (res.moves.length ? `Imported ${res.moves.length} ${res.moves.length === 1 ? 'move' : 'moves'}.` : 'Position loaded.');
   msg.className = 'import-msg' + (res.warning ? ' bad' : '');
   $('import').open = false;
   persist(); render();
@@ -1844,7 +1871,7 @@ function readHash() {
   if (!q.has('fen') && !q.has('moves')) return false;
   let start = q.has('fen') ? q.get('fen').replace(/_/g, ' ').trim() : null;
   if (start === 'startpos' || start === START) start = null;
-  if (start && (start.split(' ').length < 4 || start.split('/').length !== 8 || !rules(start, []).ok)) return false;
+  if (start && (start.split(' ').length < 4 || fenProblem(start))) return false;
   const moves = [];
   for (const m of (q.get('moves') || '').split('.').filter(Boolean)) {
     if (!rules(start, moves).moves.includes(m)) break;
@@ -1901,8 +1928,8 @@ TesseractEngine({ locateFile: (p) => '/engine/' + p, print: () => {}, printErr: 
   rulesMod = m;
   m.ccall('web_init', 'number', ['number'], [1]);
   // saved lines that no longer replay (e.g. from an older version) are dropped
-  if (!rules(game.start, game.moves).ok) { game.start = null; game.moves = []; game.result = null; }
-  if (!rules(ana.start, ana.moves).ok) { ana.start = null; ana.moves = []; ana.main = []; ana.review = null; ana.ply = 0; }
+  if ((game.start && fenProblem(game.start)) || !rules(game.start, game.moves).ok) { game.start = null; game.moves = []; game.result = null; }
+  if ((ana.start && fenProblem(ana.start)) || !rules(ana.start, ana.moves).ok) { ana.start = null; ana.moves = []; ana.main = []; ana.review = null; ana.ply = 0; }
   ana.ply = Math.min(ana.ply, ana.moves.length);
   if (ana.review && !ana.review.done) { const keep = ana.moves; ana.moves = ana.main.slice(); ana.review = null; startReview(); ana.moves = keep; }
   if (!readHash()) {
@@ -1933,7 +1960,9 @@ document.addEventListener('click', (e) => { if (!e.target.closest('#mnav')) $('m
 // ---------- game history: finished games, newest first, kept in this browser ----------
 function loadHist() { try { return JSON.parse(localStorage.getItem(HIST_KEY)) || []; } catch { return []; } } // hoisted: showOver can run during start-up
 function recordGame() {
-  if (!game.result || !game.moves.length || resetting) return;
+  if (!game.result || !game.moves.length || resetting || game.recorded) return; // once per finish: not again on reload or after Clear history
+  game.recorded = true;
+  persist();
   const list = loadHist().filter((g) => g.id !== game.seed); // a game finished again after a take back replaces its entry
   list.unshift({
     id: game.seed, t: Date.now(), start: game.start, moves: game.moves.slice(), user: game.user, opp: game.opp,

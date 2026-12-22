@@ -20,6 +20,10 @@ static void set_position(Position& pos, std::istringstream& is) {
     } else if (tok == "fen") {
         while (is >> tok && tok != "moves") fen += tok + " ";
     } else return;
+    if (!Position::valid_fen(fen)) {
+        std::cout << "info string illegal position ignored: " << fen << std::endl;
+        return;
+    }
     pos.set_fen(fen);
     while (is >> tok) {
         Move m = pos.parse_uci(tok);
@@ -32,8 +36,8 @@ static void go(Position& pos, std::istringstream& is) {
     Limits l;
     std::string tok;
     while (is >> tok) {
-        if (tok == "wtime") is >> l.time[WHITE];
-        else if (tok == "btime") is >> l.time[BLACK];
+        if (tok == "wtime") { is >> l.time[WHITE]; l.timed[WHITE] = true; }
+        else if (tok == "btime") { is >> l.time[BLACK]; l.timed[BLACK] = true; }
         else if (tok == "winc") is >> l.inc[WHITE];
         else if (tok == "binc") is >> l.inc[BLACK];
         else if (tok == "movestogo") is >> l.movestogo;

@@ -76,7 +76,7 @@ img { display: block; }
 .play { background: var(--ink); color: var(--ink-text); }
 .play .wrap { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 56px; padding-top: 40px; padding-bottom: 48px; align-items: start; }
 .board-col { display: flex; gap: 14px; align-items: stretch; justify-content: center; }
-.board-shell { position: relative; width: min(100%, calc(100vh - 160px), 720px); min-width: 280px; }
+.board-shell { position: relative; width: min(100%, calc(100vh - 160px), 720px); min-width: 240px; }
 /* timed: slim clocks above and below; the board keeps (almost) its full size */
 .board-col.timed .board-shell { width: min(100%, calc(100vh - 176px), 720px); }
 .play .wrap:has(.board-col.timed) { padding-top: 24px; }

@@ -833,7 +833,7 @@ static void compute_time(const Position& pos) {
     softLimit = hardLimit = 0;
     Color us = pos.side_to_move();
     if (limits.movetime) { softLimit = 0; hardLimit = std::max<int64_t>(limits.movetime - moveOverhead, 1); return; }
-    if (limits.infinite || !limits.time[us]) return;
+    if (limits.infinite || !(limits.time[us] || limits.timed[us])) return;
     int64_t t = limits.time[us], inc = limits.inc[us];
     int mtg = limits.movestogo ? std::min(limits.movestogo, 40) : 30;
     int64_t avail = std::max<int64_t>(t - moveOverhead, 1);

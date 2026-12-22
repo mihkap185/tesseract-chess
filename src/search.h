@@ -12,6 +12,7 @@
 
 struct Limits {
     int64_t time[2] = {0, 0}, inc[2] = {0, 0};
+    bool timed[2] = {false, false};  // a clock was given (it may read 0)
     int movestogo = 0, depth = 0, mate = 0;
     int64_t movetime = 0, nodes = 0;
     bool infinite = false;
