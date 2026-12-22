@@ -13,13 +13,13 @@ comes only from Tesseract's own self-play (no Stockfish or other engines' data o
 
 ## Download
 
-Binaries are on the [Releases](../../releases) page ([Tesseract 1.0.1](../../releases/tag/v1.0.1)):
+Binaries are on the [Releases](../../releases) page ([Tesseract 1.1](../../releases/tag/v1.1)):
 
 | File | For |
 |---|---|
 | `*-windows-x64-avx2.exe`, `*-linux-x64-avx2` | Most CPUs since about 2015 (Intel Haswell / AMD Zen or newer). Use this one if it runs. |
 | `*-windows-x64-sse41.exe`, `*-linux-x64-sse41` | Older x86-64 CPUs. |
-| `tesseract-1.0.1-macos` | Any Mac (one file for Apple Silicon and Intel). |
+| `tesseract-1.1-macos` | Any Mac (one file for Apple Silicon and Intel). |
 
 On a Mac or Linux, make the download runnable once: `chmod +x <file>`. On a Mac, also run
 `xattr -d com.apple.quarantine <file>`, because the files are not signed by Apple.
