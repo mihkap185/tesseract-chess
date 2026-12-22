@@ -522,3 +522,8 @@ details.history summary:hover { background: #1b1f27; }
 
 .mac-note { margin: 14px auto 0; max-width: 720px; text-align: center; font-size: 14px; color: var(--page-muted); }
 .mac-note code { font-family: var(--mono); font-size: 13px; color: #c5cad3; background: var(--tile); padding: 1px 6px; white-space: nowrap; }
+
+/* looking back through a game; practising your own mistakes */
+#game-nav { margin-bottom: -20px; }
+#review-fix:empty { display: none; }
+.status button.link { margin-left: 4px; }

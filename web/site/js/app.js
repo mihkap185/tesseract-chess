@@ -65,7 +65,8 @@ if (saved.game && Array.isArray(saved.game.moves)) Object.assign(game, saved.gam
 game.turnStart = Date.now(); // time away from the page is not charged
 // ana: the analysis board. main = the game being studied (the reviewed line); moves = the line on the board
 // (the game, or a side line that left it); ply = how many of `moves` are on the board.
-const ana = { start: null, main: [], moves: [], ply: 0, review: null };
+// you = the side you played in it (null if unknown), src = where the game is from; both feed Your mistakes.
+const ana = { start: null, main: [], moves: [], ply: 0, review: null, you: null, src: '' };
 if (saved.ana && Array.isArray(saved.ana.moves)) Object.assign(ana, saved.ana);
 if (!Array.isArray(ana.main)) ana.main = [];
 const ed = { board: {}, turn: 'w', castling: 'KQkq', tool: 'wP' };
@@ -73,9 +74,11 @@ const ed = { board: {}, turn: 'w', castling: 'KQkq', tool: 'wP' };
 const pz = { list: null, cur: null, idx: -1, moves: [], state: 'idle', failed: false, hint: false, busy: false };
 const PZ_KEY = 'tesseract.pz';
 const HIST_KEY = 'tesseract.games';
+const MIS_KEY = 'tesseract.mistakes';
 const pzSeen = (() => { try { return new Set(JSON.parse(localStorage.getItem(PZ_KEY)) || []); } catch { return new Set(); } })();
 let mode = ['play', 'analysis', 'editor', 'puzzle'].includes(saved.mode) ? saved.mode : 'play';
 let flipped = false;
+let look = null; // Play: how many moves are shown while looking back through the game; null = the live position
 let resetting = false; // set by Reset everything so nothing saves again before the reload
 const persist = () => {
   if (resetting) return;
@@ -240,7 +243,7 @@ function readGame(text) {
 function view() {
   if (mode === 'analysis') return { start: ana.start, moves: ana.moves.slice(0, ana.ply) };
   if (mode === 'puzzle') return pz.cur ? { start: pz.cur.fen, moves: pz.moves } : { start: null, moves: [] };
-  return { start: game.start, moves: game.moves };
+  return { start: game.start, moves: look === null ? game.moves : game.moves.slice(0, look) };
 }
 
 // ---------- game engine worker ----------
@@ -521,66 +524,86 @@ function renderIdeas() {
 
 // ---------- game review: every position of the game, scored by full-strength Tesseract (its own worker) ----------
 const REVIEW_MS = 800; // per position: deeper than before so the move labels match Lichess more often
-const rv = { worker: null, ready: false, job: null };
-function startReviewWorker() {
-  if (rv.worker) rv.worker.terminate();
-  rv.ready = false;
-  rv.worker = new Worker('/js/engine-worker.js');
-  rv.worker.onmessage = (e) => {
-    const m = e.data;
-    if (m.type === 'ready') { rv.ready = true; rv.worker.postMessage('setoption name MultiPV value 1'); rv.worker.postMessage('setoption name WebLevel value 10'); reviewNext(); }
-    else if (m.type === 'line') onReviewLine(m.line);
-  };
+// Several engines share the positions, so a review takes a fraction of the time. Half the cores: the rest of
+// the page (and the computer) stays smooth. Fewer on devices with little memory.
+const REVIEW_WORKERS = Math.max(1, Math.min(4, Math.floor((navigator.hardwareConcurrency || 2) / 2), (navigator.deviceMemory || 8) < 4 ? 2 : 4));
+const rv = { workers: [], job: null };
+const whiteScore = (s, turn) => {
+  if (!s) return 0;
+  const v = s.mate !== null ? (s.mate > 0 ? 10000 - s.mate : -10000 - s.mate) : s.cp;
+  return turn === 'b' ? -v : v;
+};
+function stopReview() {
+  rv.workers.forEach((w) => w.terminate());
+  rv.workers = [];
+  rv.job = null;
 }
 const lineKey = (start, moves) => posCmd(start, moves);
 function startReview() {
   if (!rulesMod) return;
+  // not the game you played any more (you changed moves on the board): its mistakes are not yours
+  if (ana.main.length && !sameLine(ana.moves, ana.main, Math.max(ana.moves.length, ana.main.length))) ana.you = null;
   ana.main = ana.moves.slice();
   if (!ana.main.length) return;
   const key = lineKey(ana.start, ana.main);
   if (ana.review && ana.review.key === key && ana.review.done) { render(); return; }
-  const running = !!rv.job;
+  stopReview();
+  const n = ana.main.length;
   ana.review = { key, evals: [], best: [], done: false };
-  rv.job = { key, i: 0, last: null };
-  if (!rv.worker || running) startReviewWorker(); // an old search may still answer: start clean
-  else if (rv.ready) reviewNext();
+  const job = rv.job = { key, todo: [], left: 0 };
+  for (let i = 0; i <= n; i++) {
+    const r = rules(ana.start, ana.main.slice(0, i));
+    if (r.moves.length) { job.todo.push(i); continue; }
+    // game over here: no search needed
+    ana.review.evals[i] = r.check ? (r.fen.split(' ')[1] === 'w' ? -10000 : 10000) : 0;
+    ana.review.best[i] = null;
+  }
+  job.left = job.todo.length;
+  for (let k = Math.min(REVIEW_WORKERS, job.left); k > 0; k--) addReviewWorker(job);
   render();
 }
-function reviewNext() {
-  const job = rv.job;
-  if (!job || !rv.ready || !ana.review || ana.review.key !== job.key) return;
-  const n = ana.main.length;
-  while (job.i <= n) {
-    const moves = ana.main.slice(0, job.i);
-    const r = rules(ana.start, moves);
-    if (r.moves.length) break;
-    // game over here: no search needed
-    const turn = r.fen.split(' ')[1];
-    ana.review.evals[job.i] = r.check ? (turn === 'w' ? -10000 : 10000) : 0;
-    ana.review.best[job.i] = null;
-    job.i++;
-  }
-  if (job.i > n) { ana.review.done = true; rv.job = null; persist(); render(); return; }
-  job.last = null;
-  rv.worker.postMessage('position ' + posCmd(ana.start, ana.main.slice(0, job.i)));
-  rv.worker.postMessage(`go movetime ${REVIEW_MS}`);
-  renderReview();
+function addReviewWorker(job) {
+  const w = new Worker('/js/engine-worker.js');
+  let at = null, last = null;
+  const next = () => { // one position at a time in order: tested as accurate as a single engine, runs of moves per engine were not
+    last = null;
+    at = job.todo.length ? job.todo.shift() : null;
+    if (at === null) return;
+    w.postMessage('position ' + posCmd(ana.start, ana.main.slice(0, at)));
+    w.postMessage(`go movetime ${REVIEW_MS}`);
+  };
+  w.onerror = () => { // hand its position to the others
+    w.terminate();
+    if (rv.job !== job) return;
+    rv.workers = rv.workers.filter((x) => x !== w);
+    if (at !== null) job.todo.unshift(at);
+    if (!rv.workers.length) { stopReview(); ana.review = null; render(); setStatus('The review could not run. Try again.', ''); }
+    else if (at !== null) addReviewWorker(job);
+  };
+  w.onmessage = (e) => {
+    if (rv.job !== job) return;
+    // another game was opened meanwhile: drop this review
+    if (!ana.review || ana.review.key !== job.key) return stopReview();
+    const m = e.data;
+    if (m.type === 'ready') { w.postMessage('setoption name MultiPV value 1'); w.postMessage('setoption name WebLevel value 10'); next(); return; }
+    if (m.type !== 'line' || at === null) return;
+    if (m.line.startsWith('info depth')) last = parseScore(m.line) || last;
+    else if (m.line.startsWith('bestmove')) {
+      ana.review.evals[at] = whiteScore(last, turnAt(ana.start, ana.main.slice(0, at)));
+      ana.review.best[at] = m.line.split(' ')[1];
+      if (--job.left === 0) return reviewDone();
+      next();
+      renderReview();
+    }
+  };
+  rv.workers.push(w);
 }
-function onReviewLine(line) {
-  const job = rv.job;
-  if (!job) return;
-  if (line.startsWith('info depth')) job.last = parseScore(line);
-  else if (line.startsWith('bestmove')) {
-    if (!ana.review || ana.review.key !== job.key) { rv.job = null; return; }
-    const turn = turnAt(ana.start, ana.main.slice(0, job.i));
-    const s = job.last || { cp: 0, mate: null };
-    let v = s.mate !== null ? (s.mate > 0 ? 10000 - s.mate : -10000 - s.mate) : s.cp;
-    if (turn === 'b') v = -v;
-    ana.review.evals[job.i] = v;
-    ana.review.best[job.i] = line.split(' ')[1];
-    job.i++;
-    reviewNext();
-  }
+function reviewDone() {
+  stopReview(); // frees their memory
+  ana.review.done = true;
+  if (ana.you) addMistakes(mistakesOf(ana.you));
+  persist();
+  render();
 }
 // Lichess's formulas: chance of winning from an evaluation, and how accurate a move was from the drop in it
 const winPct = (cp) => 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * Math.max(-1000, Math.min(1000, cp)))) - 1);
@@ -658,6 +681,18 @@ function renderReview() {
   const onMain = sameLine(ana.moves, ana.main, ana.ply);
   if (onMain) svg += `<line x1="${n ? ((ana.ply / n) * 100).toFixed(2) : 0}" y1="0" x2="${n ? ((ana.ply / n) * 100).toFixed(2) : 0}" y2="40" stroke="#0070ff" stroke-width="0.6"/>`;
   g.innerHTML = svg;
+  // practise the mistakes: yours if it is your game, otherwise either side's
+  const fix = $('review-fix');
+  fix.innerHTML = '';
+  if (r.done) for (const c of ana.you ? [ana.you] : ['w', 'b']) {
+    const items = mistakesOf(c);
+    if (!items.length) continue;
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'pill pill-accent';
+    b.textContent = `Fix ${ana.you ? 'your' : colorName(c) + "'s"} ${items.length === 1 ? 'mistake' : `${items.length} mistakes`}`;
+    b.onclick = () => practise(items);
+    fix.appendChild(b);
+  }
   // the note for the move just played
   const note = $('review-note');
   note.innerHTML = '';
@@ -729,7 +764,7 @@ const pieceSrc = (pc) => `/pieces/${settings.set}/${pc}.svg`;
 let selected = null, shownKey = null;
 // premove: one move queued while Tesseract thinks, played the moment it replies (like Lichess)
 let premove = null; // { from, to }
-const premoving = () => mode === 'play' && vsEngine() && thinking && !game.result;
+const premoving = () => mode === 'play' && look === null && vsEngine() && thinking && !game.result;
 // squares a piece could reach once the engine has moved: piece geometry only, ignoring other pieces
 function premoveDests(sq, pc) {
   const f = FILES.indexOf(sq[0]), r = +sq[1], out = [];
@@ -830,7 +865,7 @@ function render() {
   for (const [name, el] of Object.entries(squares)) {
     el.classList.toggle('last', !!last && (last.slice(0, 2) === name || last.slice(2, 4) === name));
     el.classList.toggle('sel', selected === name);
-    el.classList.toggle('pre', !!premove && mode === 'play' && (premove.from === name || premove.to === name));
+    el.classList.toggle('pre', !!premove && mode === 'play' && look === null && (premove.from === name || premove.to === name));
     el.classList.toggle('check', r.check && pos.board[name] === pos.turn + 'K');
     el.querySelectorAll('.dot').forEach((n) => n.remove());
   }
@@ -869,6 +904,14 @@ function render() {
     $('review-btn').textContent = ana.review && ana.review.key === lineKey(ana.start, ana.moves) ? (ana.review.done ? 'Reviewed' : 'Reviewing…') : 'Review game';
     $('review-btn').disabled = !ana.moves.length || (ana.review && ana.review.key === lineKey(ana.start, ana.moves));
   }
+  if (mode === 'play') {
+    const at = look ?? game.moves.length;
+    $('game-nav').hidden = !game.moves.length;
+    $('g-first').disabled = $('g-prev').disabled = at === 0;
+    $('g-next').disabled = $('g-last').disabled = at >= game.moves.length;
+    const over = document.querySelector('.over');
+    if (over) over.hidden = look !== null; // let the board be seen while looking back
+  }
   if (mode === 'puzzle') renderPuzzle();
 }
 
@@ -876,7 +919,7 @@ function renderMoves() {
   if (!rulesMod) return;
   const start = mode === 'analysis' ? ana.start : game.start;
   const moves = mode === 'analysis' ? ana.moves : game.moves;
-  const cur = mode === 'analysis' ? ana.ply - 1 : moves.length - 1;
+  const cur = mode === 'analysis' ? ana.ply - 1 : (look ?? moves.length) - 1;
   const sans = sanList(start, moves);
   const p = parseFen(fenOf(start, []));
   // review marks for moves that are still on the reviewed line
@@ -899,7 +942,7 @@ function renderMoves() {
         if (marks[ply]) { span.classList.add('c-' + marks[ply]); span.textContent += CLS[marks[ply]].glyph; }
         if (mode === 'analysis' && ana.main.length && ply < moves.length && ply >= 0 && (ply >= ana.main.length || !sameLine(moves, ana.main, ply + 1)) && ana.review) span.classList.add('side-line');
         if (ply === cur) span.classList.add('cur');
-        if (mode === 'analysis') { span.classList.add('click'); span.onclick = () => nav(ply + 1); }
+        span.classList.add('click'); span.onclick = () => (mode === 'analysis' ? nav(ply + 1) : lookAt(ply + 1));
       }
       li.appendChild(span);
     }
@@ -907,7 +950,7 @@ function renderMoves() {
   }
   els.movesEmpty.hidden = sans.length > 0;
   const curEl = els.movelist.querySelector('.cur');
-  if (mode === 'play' || !curEl) els.moves.scrollTop = els.moves.scrollHeight;
+  if ((mode === 'play' && look === null) || !curEl) els.moves.scrollTop = els.moves.scrollHeight;
   else curEl.scrollIntoView({ block: 'nearest' });
   if (mode === 'play') game._sans = sans;
 }
@@ -930,6 +973,13 @@ function renderStatus() {
     const o = outcome(v.start, v.moves);
     if (o) return setStatus(o.winner === null ? `Draw by ${o.why}.` : `${colorName(o.winner)} wins by ${o.why}.`, '');
     return setStatus(`${colorName(turnAt(v.start, v.moves))} to move`, 'you');
+  }
+  if (look !== null) {
+    setStatus(look ? `Looking at ${moveNo(game.start, look - 1)} ${sanAt(game.start, game.moves, look - 1)}. ` : 'Looking at the start. ', '');
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'link'; b.textContent = 'Back to the game'; b.onclick = () => lookAt(null);
+    els.statusText.appendChild(b);
+    return;
   }
   if (game.result) return setStatus(resultText(game.result), '');
   if (!vsEngine()) return setStatus(`${colorName(turnAt(game.start, game.moves))} to move`, 'you');
@@ -1180,6 +1230,7 @@ function play(uci) {
     game.turnStart = Date.now();
   }
   game.moves.push(uci);
+  look = null; // a new move brings you back to the live position
   // Tesseract moved while you had a piece picked up (to premove): keep it picked up, unless it was captured,
   // so your next click finishes the move instead of being lost
   const keep = selected && vsEngine() && mover !== game.user && selected !== uci.slice(2, 4)
@@ -1203,7 +1254,7 @@ function anaPlay(uci) {
   if (ana.moves[ana.ply] !== uci) {
     ana.moves = ana.moves.slice(0, ana.ply).concat([uci]);
     // without a review there is no separate game line: the board's line is the game
-    if (!ana.review) ana.main = [];
+    if (!ana.review) { ana.main = []; ana.you = null; }
   }
   ana.ply++;
   selected = null;
@@ -1218,7 +1269,7 @@ function canMove(pc) {
   const v = view();
   if (mode === 'analysis') return pc[0] === turnAt(v.start, v.moves);
   if (mode === 'puzzle') return pz.state === 'solving' && !pz.busy && pc[0] === pz.color && turnAt(v.start, v.moves) === pz.color;
-  if (game.result) return false;
+  if (game.result || look !== null) return false;
   if (thinking) return vsEngine() && pc[0] === game.user;
   const turn = turnAt(game.start, game.moves);
   if (!vsEngine()) return pc[0] === turn;
@@ -1265,6 +1316,7 @@ function loadPuzzles() {
   }).catch(() => { pz.loading = false; $('pz-msg').textContent = 'The puzzles could not be loaded. Check your connection and open Puzzles again.'; });
 }
 function nextPuzzle(id = null) {
+  if (pz.practice) return nextMistake();
   if (!pz.list || !rulesMod) return loadPuzzles();
   if (!pz.list.length) { $('pz-msg').textContent = 'No puzzles available.'; return; }
   let p = id !== null && pz.list[id] ? pz.list[id] : null;
@@ -1277,11 +1329,15 @@ function nextPuzzle(id = null) {
     p = pool[Math.floor(Math.random() * pool.length)];
   }
   pz.cur = p; pz.moves = []; pz.failed = pz.missed = false; pz.hint = false; pz.rated = false; pz.msg = '';
-  pz.color = parseFen(p.fen).turn === 'w' ? 'b' : 'w'; // the solver answers the mistake
-  pz.state = 'intro';
+  startPuzzle(p);
+}
+function startPuzzle(p) {
+  pz.color = p.color || (parseFen(p.fen).turn === 'w' ? 'b' : 'w'); // the solver answers the mistake
+  pz.state = p.intro === false ? 'solving' : 'intro';
   setFlip(pz.color === 'b');
   selected = null;
   render();
+  if (p.intro === false) return; // your first move of the game: nothing to play before it
   pz.busy = true;
   setTimeout(() => {
     if (pz.cur !== p) return;
@@ -1293,7 +1349,7 @@ function nextPuzzle(id = null) {
   }, 700);
 }
 function ratePuzzle(win) {
-  if (pz.rated) return;
+  if (pz.rated || pz.practice) return; // your own mistakes don't change the rating
   pz.rated = true;
   const exp = 1 / (1 + Math.pow(10, (pz.cur.rating - settings.pr) / 400));
   const k = settings.prn < 20 ? 40 : 20;
@@ -1313,6 +1369,7 @@ function pzMove(uci) {
   const after = rules(p.fen, pz.moves.concat(uci));
   const mates = after.check && !after.moves.length;
   selected = null;
+  if (p.mistake && uci !== want && !mates) return checkMistakeMove(uci, before, after);
   if (uci !== want && !mates) {
     pz.failed = pz.missed = true;
     ratePuzzle(false);
@@ -1326,7 +1383,8 @@ function pzMove(uci) {
   if (mates || pz.moves.length >= p.moves.length) {
     pz.state = 'done';
     ratePuzzle(!pz.failed);
-    pz.msg = pz.missed ? 'Solved, after a miss.' : pz.hint ? 'Solved, with a hint.' : 'Solved!';
+    if (p.mistake) mistakeSolved(p);
+    pz.msg = p.mistake ? mistakeMsg(p) : pz.missed ? 'Solved, after a miss.' : pz.hint ? 'Solved, with a hint.' : 'Solved!';
     render();
     return true;
   }
@@ -1347,10 +1405,11 @@ function showSolution() {
   const p = pz.cur;
   if (!p || pz.state !== 'solving' || pz.busy) return;
   ratePuzzle(false);
+  if (p.mistake) pz.missed = true;
   pz.state = 'shown';
   pz.msg = 'Showing the solution…';
   const step = () => {
-    if (pz.cur !== p || pz.moves.length >= p.moves.length) { pz.msg = 'That was the solution.'; render(); return; }
+    if (pz.cur !== p || pz.moves.length >= p.moves.length) { pz.msg = p.mistake ? `The best move was ${pzSan(p, p.moves[p.moves.length - 1])}. You played ${pzSan(p, p.played)}.` : 'That was the solution.'; render(); return; }
     const m = p.moves[pz.moves.length];
     pz.moves.push(m);
     sound('move');
@@ -1360,12 +1419,18 @@ function showSolution() {
   step();
 }
 function renderPuzzle() {
-  $('pz-rating').innerHTML = `${settings.pr}${pz.rated && pz.delta ? ` <small class="${pz.delta > 0 ? 'up' : 'down'}">${pz.delta > 0 ? '+' : ''}${pz.delta}</small>` : ''}`;
+  renderPractice();
+  if (pz.practice && !pz.cur) return;
+  if (!pz.practice) $('pz-rating').innerHTML = `${settings.pr}${pz.rated && pz.delta ? ` <small class="${pz.delta > 0 ? 'up' : 'down'}">${pz.delta > 0 ? '+' : ''}${pz.delta}</small>` : ''}`;
   if (!pz.cur) { $('pz-msg').textContent = pz.list ? '' : 'Loading puzzles…'; $('pz-meta').textContent = ''; return; }
   $('pz-meta').textContent = pz.rated || pz.state !== 'solving' && pz.state !== 'intro' ? `Puzzle #${pz.cur.id + 1} · rated ${pz.cur.rating}` : `Puzzle #${pz.cur.id + 1}`;
+  const p0 = pz.cur;
+  if (p0.mistake) $('pz-meta').textContent = p0.src;
   let msg;
-  if (pz.state === 'intro') msg = `${colorName(pz.color === 'w' ? 'b' : 'w')} is about to make a mistake…`;
-  else if (pz.state === 'solving') msg = pz.msg && (pz.moves.length > 1 || pz.failed) ? pz.msg : `Find the best move for ${colorName(pz.color)}.`;
+  if (p0.mistake && pz.state === 'intro') msg = 'Back in your game…';
+  else if (p0.mistake && pz.state === 'solving' && !pz.msg) msg = `You played ${pzSan(p0, p0.played)} here. Find something better.`;
+  else if (pz.state === 'intro') msg = `${colorName(pz.color === 'w' ? 'b' : 'w')} is about to make a mistake…`;
+  else if (pz.state === 'solving') msg = pz.msg && (pz.moves.length > 1 || pz.failed || p0.mistake) ? pz.msg : `Find the best move for ${colorName(pz.color)}.`;
   else msg = pz.msg;
   const el = $('pz-msg');
   el.textContent = msg || '';
@@ -1374,9 +1439,135 @@ function renderPuzzle() {
   $('pz-next').classList.toggle('ready', pz.state === 'done' || pz.state === 'shown');
 }
 $('pz-next').onclick = () => { if (pz.cur && pz.state === 'solving' && !pz.rated && pz.moves.length > 1) ratePuzzle(false); pz.msg = ''; nextPuzzle(); };
+// ---------- your mistakes: positions from your reviewed games where you went wrong, saved to practise ----------
+const loadMistakes = () => { try { return JSON.parse(localStorage.getItem(MIS_KEY)) || []; } catch { return []; } };
+const saveMistakes = (list) => { if (resetting) return; try { localStorage.setItem(MIS_KEY, JSON.stringify(list.slice(0, 300))); } catch { /* full */ } };
+// the mistakes and blunders of one side in the reviewed game, as puzzles
+function mistakesOf(color) {
+  if (!ana.review || !ana.review.done) return [];
+  const out = [];
+  reviewMoves().forEach((m, i) => {
+    if (m.color !== color || (m.cls !== 'mistake' && m.cls !== 'blunder') || !m.best) return;
+    const intro = i > 0;
+    const fen = fenOf(ana.start, ana.main.slice(0, intro ? i - 1 : 0));
+    out.push({
+      mistake: true, key: fen + '|' + ana.main.slice(intro ? i - 1 : 0, i + 1).join(' '), fen, color, intro,
+      moves: (intro ? [ana.main[i - 1]] : []).concat(m.best), played: ana.main[i], ev: ana.review.evals[i],
+      src: ['Move ' + moveNo(ana.start, i).replace(/\D/g, ''), ana.src].filter(Boolean).join(' · '), done: false,
+    });
+  });
+  return out;
+}
+// newest first; a mistake you already solved stays solved if its game is reviewed again
+function addMistakes(items) {
+  const old = loadMistakes();
+  const known = new Set(old.map((x) => x.key));
+  const fresh = items.filter((x) => !known.has(x.key));
+  if (fresh.length) saveMistakes(fresh.concat(old));
+}
+function practise(items = null) {
+  if (items) addMistakes(items);
+  pz.practice = true;
+  pz.queue = items ? items.slice() : null; // null = everything saved
+  pz.cur = null;
+  setMode('puzzle');
+  showBoard();
+}
+function mistakeQueue() { return pz.queue || loadMistakes().filter((x) => !x.done); }
+function nextMistake() {
+  if (!rulesMod) return;
+  const q = mistakeQueue();
+  const at = pz.cur ? q.findIndex((x) => x.key === pz.cur.key) : -1;
+  // a game's own list is walked once; the saved list goes round until everything is solved
+  const p = pz.queue ? q[at + 1] : q.length ? q[(Math.max(at, pz.cur ? (pz.at ?? 0) - 1 : -1) + 1) % q.length] : null;
+  pz.moves = []; pz.failed = pz.missed = pz.hint = pz.rated = pz.busy = false; pz.msg = ''; pz.delta = 0;
+  if (!p) {
+    pz.finished = !!pz.queue;
+    pz.cur = null; pz.queue = null; pz.state = 'idle'; selected = null;
+    render();
+    return;
+  }
+  pz.finished = false;
+  pz.at = q.indexOf(p);
+  pz.cur = p;
+  startPuzzle(p);
+}
+const pzBase = (p) => (p.intro === false ? [] : [p.moves[0]]);
+const pzSan = (p, uci) => { const b = pzBase(p); return toSan(rules(p.fen, b), uci, rules(p.fen, b.concat(uci))); };
+function mistakeSolved(p) {
+  if (pz.missed || pz.hint) return; // it comes back until you find it on your own
+  saveMistakes(loadMistakes().map((x) => (x.key === p.key ? { ...x, done: true } : x)));
+}
+const mistakeMsg = (p) => (pz.missed ? 'That is the move. This one will come back.' : pz.hint ? 'That is it, with a hint. This one will come back.' : `Solved! In the game you played ${pzSan(p, p.played)}.`);
+// one-off full-strength evaluation (White's view) of a position, in its own worker
+function evaluate(start, moves, ms) {
+  return new Promise((resolve) => {
+    const w = new Worker('/js/engine-worker.js');
+    let last = null;
+    const end = (v) => { w.terminate(); resolve(v); };
+    w.onerror = () => end(null);
+    w.onmessage = (e) => {
+      const m = e.data;
+      if (m.type === 'ready') ['setoption name MultiPV value 1', 'setoption name WebLevel value 10', 'position ' + posCmd(start, moves), `go movetime ${ms}`].forEach((c) => w.postMessage(c));
+      else if (m.type === 'line' && m.line.startsWith('info depth')) last = parseScore(m.line) || last;
+      else if (m.type === 'line' && m.line.startsWith('bestmove')) end(whiteScore(last, turnAt(start, moves)));
+    };
+  });
+}
+// a move other than the engine's favourite also counts when it keeps the position about as good
+async function checkMistakeMove(uci, before, after) {
+  const p = pz.cur, base = pz.moves.slice();
+  const wrong = (msg) => { pz.failed = pz.missed = true; pz.msg = msg; sound('capture'); render(); return false; };
+  if (uci === p.played) return wrong('That is what you played in the game. Look for something else.');
+  pz.moves = base.concat(uci);
+  pz.busy = true; pz.msg = 'Checking your move…';
+  sound(parseFen(before.fen).board[uci.slice(2, 4)] ? 'capture' : 'move');
+  render();
+  const v = after.moves.length ? await evaluate(p.fen, pz.moves, REVIEW_MS) : 0; // no moves left and not mate: stalemate
+  if (pz.cur !== p || pz.state !== 'solving' || !pz.busy) return false;
+  pz.busy = false;
+  const sgn = p.color === 'w' ? 1 : -1;
+  if (v !== null && winPct(sgn * p.ev) - winPct(sgn * v) < 5) {
+    pz.state = 'done';
+    mistakeSolved(p);
+    pz.msg = `Good move! ${pzSan(p, p.moves[p.moves.length - 1])} was the engine's choice, but yours works too.`;
+    render();
+    return true;
+  }
+  pz.moves = base;
+  return wrong(`${pzSan(p, uci)} is not good enough. Try again, or look at the solution.`);
+}
+function renderPractice() {
+  const left = loadMistakes().filter((x) => !x.done).length;
+  document.querySelectorAll('#pz-kind button').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.k === 'mine') === !!pz.practice)));
+  $('mis-count').textContent = left ? `(${left})` : '';
+  $('pz-label').textContent = pz.practice ? 'Mistakes left to fix' : 'Your puzzle rating';
+  $('pz-note').textContent = pz.practice
+    ? 'When you review a game against Tesseract or Mihir, your mistakes and blunders are saved here. Solve one without help and it is gone for good.'
+    : "Puzzles come from Tesseract's own games: one side just made a mistake, and there is one clearly best way to punish it.";
+  $('pz-share').hidden = !!pz.practice;
+  $('pz-analyze').hidden = !pz.cur;
+  if (!pz.practice) return;
+  $('pz-rating').textContent = left;
+  if (pz.cur) return;
+  $('pz-meta').textContent = '';
+  $('pz-msg').className = 'pz-msg' + (pz.finished ? ' good' : '');
+  $('pz-msg').textContent = pz.finished ? (left ? 'That was the last one from this game. Press Next to go over everything you have saved.' : 'All done. Nice work!')
+    : left ? 'Press Next to start.' : 'Nothing to fix yet. Play a game, then press Review.';
+  $('pz-hint').disabled = $('pz-show').disabled = true;
+  $('pz-next').classList.toggle('ready', left > 0);
+}
+document.querySelectorAll('#pz-kind button').forEach((b) => (b.onclick = () => {
+  const mine = b.dataset.k === 'mine';
+  if (mine === !!pz.practice) return;
+  pz.practice = mine; pz.queue = null; pz.cur = null; pz.finished = false; pz.moves = []; pz.msg = ''; pz.state = 'idle'; pz.rated = false; pz.busy = false;
+  selected = null;
+  render();
+  nextPuzzle();
+}));
 $('pz-hint').onclick = () => { pz.hint = true; if (!pz.failed) { pz.failed = true; } renderShapes(); };
 $('pz-show').onclick = showSolution;
-$('pz-analyze').onclick = () => { if (!pz.cur) return; ana.start = pz.cur.fen; ana.moves = pz.moves.slice(); ana.main = []; ana.review = null; ana.ply = ana.moves.length; setMode('analysis'); };
+$('pz-analyze').onclick = () => { if (!pz.cur) return; ana.start = pz.cur.fen; ana.you = null; ana.moves = pz.moves.slice(); ana.main = []; ana.review = null; ana.ply = ana.moves.length; setMode('analysis'); };
 $('pz-share').onclick = () => { if (pz.cur) copyText($('pz-share'), `${location.origin}/#puzzle=${pz.cur.id + 1}`, 'Copy link to this puzzle'); };
 
 // ---------- pointer input: click-click, drag, right-button drawing, and the editor ----------
@@ -1395,6 +1586,7 @@ els.board.addEventListener('pointerdown', (e) => {
     return;
   }
   if (e.button !== 0) return;
+  if (mode === 'play' && look !== null) { lookAt(null); return; } // looking back: a click returns to the game
   if (userShapes.length) { userShapes = []; renderShapes(); }
   if (premove) { premove = null; selected = null; render(); }
   const v = view();
@@ -1596,7 +1788,7 @@ function setMode(m) {
   els.evalbar.hidden = !evalShown();
   document.querySelector('.over')?.remove();
   document.querySelector('.promo')?.remove();
-  selected = null; drawing = null; shownKey = null; premove = null;
+  selected = null; drawing = null; shownKey = null; premove = null; look = null;
   resetEval();
   if (m === 'play') setFlip(vsEngine() ? game.user === 'b' : flipped);
   if (m === 'puzzle') { if (pz.cur) setFlip(pz.color === 'b'); else nextPuzzle(pz.wantId ?? null); }
@@ -1606,15 +1798,22 @@ function setMode(m) {
 }
 document.querySelectorAll('#modes button').forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
 
-function openAnalysis(start, moves, ply) {
+function openAnalysis(start, moves, ply, you = null, src = '') {
+  ana.you = you; ana.src = src;
   ana.start = start; ana.moves = moves.slice(); ana.main = []; ana.review = null; ana.ply = ply;
   setMode('analysis');
 }
 function analyzeGame() {
   const fresh = !(ana.start === game.start && sameLine(ana.main, game.moves, Math.max(ana.main.length, game.moves.length)) && ana.review);
   if (fresh) { ana.start = game.start; ana.main = []; ana.review = null; }
+  ana.you = vsEngine() ? game.user : null;
+  ana.src = vsClone() ? 'vs Mihir' : vsEngine() ? `vs Tesseract level ${game.level}` : '';
   ana.moves = game.moves.slice(); ana.ply = ana.moves.length;
   setMode('analysis');
+}
+// coming from lower down the page (Analysis tools, editor, review): bring the board back into view
+function showBoard() {
+  if (els.board.getBoundingClientRect().top < 60) $('play').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
 }
 function startFrom(start, user) {
   thinkToken++;
@@ -1638,8 +1837,7 @@ function startFrom(start, user) {
   lastInfo = null;
   setMode('play');
   if (game.result) showOver(); // the position is already over (mate or stalemate)
-  // coming from lower down the page (Analysis tools, editor): bring the board back into view
-  if (els.board.getBoundingClientRect().top < 60) $('play').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  showBoard();
   maybeEngineMove();
 }
 
@@ -1660,6 +1858,7 @@ function undo() {
   document.querySelector('.over')?.remove();
   document.querySelector('.promo')?.remove();
   game.result = null; game.recorded = false;
+  look = null;
   premove = null;
   const back = () => { game.moves.pop(); const c = game.clockHist?.pop(); if (c && game.clock) game.clock = c; };
   back();
@@ -1795,6 +1994,7 @@ $('a-flip').onclick = flip;
 $('resign').onclick = () => {
   if (game.result || !game.moves.length) return;
   const loser = vsEngine() ? game.user : turnAt(game.start, game.moves);
+  look = null;
   game.result = { winner: loser === 'w' ? 'b' : 'w', why: 'resignation' };
   premove = null;
   thinkToken++;
@@ -1867,7 +2067,7 @@ function readHash() {
   if (!h) return false;
   const q = new URLSearchParams(h);
   history.replaceState(null, '', location.pathname + location.search);
-  if (q.has('puzzle')) { pz.wantId = Math.max(0, (parseInt(q.get('puzzle'), 10) || 1) - 1); setMode('puzzle'); if (pz.list) nextPuzzle(pz.wantId); return true; }
+  if (q.has('puzzle')) { if (pz.practice) { pz.practice = false; pz.queue = pz.cur = null; } pz.wantId = Math.max(0, (parseInt(q.get('puzzle'), 10) || 1) - 1); setMode('puzzle'); if (pz.list) nextPuzzle(pz.wantId); return true; }
   if (!q.has('fen') && !q.has('moves')) return false;
   let start = q.has('fen') ? q.get('fen').replace(/_/g, ' ').trim() : null;
   if (start === 'startpos' || start === START) start = null;
@@ -1883,16 +2083,33 @@ function readHash() {
 }
 
 const nav = (ply) => { ana.ply = Math.max(0, Math.min(ana.moves.length, ply)); selected = null; persist(); render(); };
+// Play: step back through the game without changing it
+function lookAt(ply) {
+  const n = game.moves.length;
+  look = ply === null || ply >= n ? null : Math.max(0, ply);
+  selected = null;
+  document.querySelector('.promo')?.remove();
+  render();
+}
+const lookBy = (d) => lookAt((look ?? game.moves.length) + d);
+$('g-first').onclick = () => lookAt(0);
+$('g-prev').onclick = () => lookBy(-1);
+$('g-next').onclick = () => lookBy(1);
+$('g-last').onclick = () => lookAt(null);
 $('nav-first').onclick = () => nav(0);
 $('nav-prev').onclick = () => nav(ana.ply - 1);
 $('nav-next').onclick = () => nav(ana.ply + 1);
 $('nav-last').onclick = () => nav(ana.moves.length);
 document.addEventListener('keydown', (e) => {
-  if (mode !== 'analysis' || e.target.closest('input, textarea, select')) return;
-  if (e.key === 'ArrowLeft') { nav(ana.ply - 1); e.preventDefault(); }
-  else if (e.key === 'ArrowRight') { nav(ana.ply + 1); e.preventDefault(); }
-  else if (e.key === 'Home') { nav(0); e.preventDefault(); }
-  else if (e.key === 'End') { nav(ana.moves.length); e.preventDefault(); }
+  if ((mode !== 'analysis' && mode !== 'play') || e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input, textarea, select')) return;
+  const a = mode === 'analysis';
+  if (!a && !game.moves.length) return;
+  if (e.key === 'ArrowLeft') a ? nav(ana.ply - 1) : lookBy(-1);
+  else if (e.key === 'ArrowRight') a ? nav(ana.ply + 1) : lookBy(1);
+  else if (e.key === 'Home') a ? nav(0) : lookAt(0);
+  else if (e.key === 'End') a ? nav(ana.moves.length) : lookAt(null);
+  else return;
+  e.preventDefault();
 });
 const syncEvalToggles = () => document.querySelectorAll('.eval-toggle').forEach((b) => b.setAttribute('aria-pressed', String(settings.showEval)));
 document.querySelectorAll('.eval-toggle').forEach((b) => (b.onclick = () => {
@@ -1946,10 +2163,10 @@ setInterval(() => { levelLabel(); if (mode === 'play') $('tc-out').textContent =
 
 // Reset everything: forget all saved settings, the game, analysis and puzzle progress, then reload
 $('reset-all').onclick = () => {
-  const ok = confirm('Reset everything?\n\nThis clears your puzzle rating and solved puzzles, your game history, the current game and analysis, and all settings (level, time control, board, pieces, sounds). It cannot be undone.');
+  const ok = confirm('Reset everything?\n\nThis clears your puzzle rating and solved puzzles, your saved mistakes, your game history, the current game and analysis, and all settings (level, time control, board, pieces, sounds). It cannot be undone.');
   if (!ok) return;
   resetting = true;
-  try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(PZ_KEY); localStorage.removeItem(HIST_KEY); } catch { /* ignore */ }
+  try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(PZ_KEY); localStorage.removeItem(HIST_KEY); localStorage.removeItem(MIS_KEY); } catch { /* ignore */ }
   location.replace(location.pathname);
 };
 
@@ -1994,10 +2211,11 @@ function renderHistory() {
     row.querySelector('.hist-tag').classList.add('t-' + kind);
     row.querySelector('.hist-who').textContent = vsT ? `${g.user === 'w' ? 'White' : 'Black'} vs ${g.opp === 'clone' ? 'Mihir' : `Tesseract · level ${g.level}`}` : 'Friend game';
     row.querySelector('.hist-meta').textContent = `${n} ${n === 1 ? 'move' : 'moves'} · by ${g.result.why.replace(/ \(.*\)$/, '')}${g.tc ? ' · ' + g.tc : ''} · ${when}`;
-    row.onclick = () => openAnalysis(g.start, g.moves, g.moves.length);
+    const whose = vsT ? [g.user, g.opp === 'clone' ? 'vs Mihir' : `vs Tesseract level ${g.level}`] : [];
+    row.onclick = () => openAnalysis(g.start, g.moves, g.moves.length, ...whose);
     const rev = document.createElement('button');
     rev.type = 'button'; rev.className = 'hist-review'; rev.textContent = 'Review';
-    rev.onclick = () => { openAnalysis(g.start, g.moves, g.moves.length); startReview(); };
+    rev.onclick = () => { openAnalysis(g.start, g.moves, g.moves.length, ...whose); startReview(); };
     li.append(row, rev);
     ol.appendChild(li);
   }

@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500&family=Newsreader:ital,opsz,wght@1,6..72,400&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/site.css?v=31" />
+  <link rel="stylesheet" href="/css/site.css?v=32" />
 </head>
 <body>
   <header class="nav">
@@ -180,8 +180,12 @@
 
           <!-- Puzzles -->
           <div class="pane" data-pane="puzzle" hidden>
+            <div class="seg two" id="pz-kind" role="group" aria-label="Which puzzles">
+              <button type="button" data-k="all">Puzzles</button>
+              <button type="button" data-k="mine">Your mistakes <span id="mis-count"></span></button>
+            </div>
             <div class="pz-head">
-              <div><span class="label">Your puzzle rating</span><div class="pz-rating" id="pz-rating">1200</div></div>
+              <div><span class="label" id="pz-label">Your puzzle rating</span><div class="pz-rating" id="pz-rating">1200</div></div>
               <div class="pz-meta" id="pz-meta"></div>
             </div>
             <p class="pz-msg" id="pz-msg" aria-live="polite">Loading puzzles…</p>
@@ -190,7 +194,7 @@
               <button type="button" id="pz-show"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Solution</button>
               <button type="button" id="pz-next" class="go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>Next</button>
             </div>
-            <p class="pane-note">Puzzles come from Tesseract's own games: one side just made a mistake, and there is one clearly best way to punish it.</p>
+            <p class="pane-note" id="pz-note">Puzzles come from Tesseract's own games: one side just made a mistake, and there is one clearly best way to punish it.</p>
           </div>
 
           <!-- Board editor -->
@@ -241,6 +245,7 @@
             <div class="review-sides" id="review-sides"></div>
             <svg class="graph" id="graph" viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label="Evaluation through the game"></svg>
             <p class="review-note" id="review-note"></p>
+            <div class="actions" id="review-fix"></div>
           </div>
 
           <div class="ideas" id="ideas" hidden>
@@ -259,6 +264,12 @@
             <ol class="ideas-list" id="ideas-list"></ol>
           </div>
 
+          <div class="nav-moves" id="game-nav" data-pane="play" role="group" aria-label="Look back through the game" hidden>
+            <button type="button" id="g-first" aria-label="Start of the game">&laquo;</button>
+            <button type="button" id="g-prev" aria-label="Previous move">&lsaquo;</button>
+            <button type="button" id="g-next" aria-label="Next move">&rsaquo;</button>
+            <button type="button" id="g-last" aria-label="Back to the game">&raquo;</button>
+          </div>
           <div class="moves" id="moves" aria-label="Moves"><ol id="movelist"></ol><p class="empty" id="moves-empty">No moves yet.</p></div>
 
           <div class="tools" data-pane="play">
@@ -283,7 +294,7 @@
           <p class="draw-hint">Right-click a square to circle it, right-drag to draw an arrow. Shift for red, Alt for blue, both for yellow. Move while your opponent is thinking to premove; click the board to cancel it.</p>
           <div class="reset-row">
             <button type="button" id="reset-all"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5"/></svg>Reset everything</button>
-            <p class="pane-note">Puzzle rating, game history, current game, level, time control, board and pieces all go back to the defaults.</p>
+            <p class="pane-note">Puzzle rating, saved mistakes, game history, current game, level, time control, board and pieces all go back to the defaults.</p>
           </div>
 
         </div>
@@ -407,7 +418,7 @@
   </footer>
 
   <script src="/engine/tesseract.js"></script>
-  <script type="module" src="/js/app.js?v=36"></script>
+  <script type="module" src="/js/app.js?v=37"></script>
   <script type="module" src="/js/pictures.js?v=2"></script>
 </body>
 </html>
