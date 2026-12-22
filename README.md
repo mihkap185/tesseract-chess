@@ -27,7 +27,7 @@ On a Mac or Linux, make the download runnable once: `chmod +x <file>`. On a Mac,
 ### Mihir bot
 
 The website's Mihir bot (a bot that plays like Mihir, mistakes included) is also a UCI engine:
-[Mihir bot 1.0](../../releases/tag/mihir-bot-v1.0) for Windows, Linux, and Mac (Apple Silicon or Intel), about 45 MB
+[Mihir bot 1.0.1](../../releases/tag/mihir-bot-v1.0.1) for Windows, Linux, and Mac (Apple Silicon or Intel), about 45 MB
 each with everything built in. GPL-3.0, built on [Maia-2](https://github.com/CSSLab/maia2) and
 [Maia4All](https://github.com/CSSLab/maia4all). Source and details: [`web/clone`](web/clone#download-version-native).
 Build it yourself with `make -C web/clone/native`.
