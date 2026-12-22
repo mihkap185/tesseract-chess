@@ -53,11 +53,15 @@ struct Params {
     int lmrQBase = 68, lmrQDiv = 293, lmrNBase = 12, lmrNDiv = 328;
     int softPct = 75, hardMul = 299;
     int npCorrW = 66;   // weight of non-pawn correction (x/128 each); 0 disables
+    int tmScore = 8;    // more time when the score is falling (per mille per cp)
+    int pawnHistW = 64;  // weight of the pawn-structure history (x/128)
+    int priorBonus = 100; // reward for the opponent's quiet move after a fail low (x/128 of the usual bonus)
 } P;
 
 #define TUNE_LIST(X) X(rfpMargin) X(rfpDepth) X(razorMargin) X(nmpBase) X(nmpDiv) X(nmpEvalDiv) X(lmpBase) \
     X(futBase) X(futMul) X(futDepth) X(seeQuiet) X(seeNoisy) X(histPrune) X(seDepth) X(qsFutility) \
-    X(histBonusMul) X(histBonusMax) X(aspDelta) X(lmrQBase) X(lmrQDiv) X(lmrNBase) X(lmrNDiv) X(softPct) X(hardMul) X(npCorrW)
+    X(histBonusMul) X(histBonusMax) X(aspDelta) X(lmrQBase) X(lmrQDiv) X(lmrNBase) X(lmrNDiv) X(softPct) X(hardMul) X(npCorrW) \
+    X(tmScore) X(pawnHistW) X(priorBonus)
 
 void init_reductions() {
     for (int q = 0; q < 2; q++)
@@ -121,6 +125,7 @@ struct MovePicker {
         if ((ss - 1)->contHist) s += (*(ss - 1)->contHist)[pc][to];
         if ((ss - 2)->contHist) s += (*(ss - 2)->contHist)[pc][to];
         if ((ss - 4)->contHist) s += (*(ss - 4)->contHist)[pc][to] / 2;
+        if (P.pawnHistW) s += th.pawnHist[pos.pawn_key() & 511][pc][to] * P.pawnHistW / 128;
         return s;
     }
     Move pick_best() {
@@ -239,6 +244,7 @@ void SearchThread::clear() {
     std::memset(counterMoves, 0, sizeof(counterMoves));
     std::memset(pawnCorr, 0, sizeof(pawnCorr));
     std::memset(npCorr, 0, sizeof(npCorr));
+    std::memset(pawnHist, 0, sizeof(pawnHist));
 }
 
 int SearchThread::eval_corrected(int raw) const {
@@ -479,7 +485,8 @@ int SearchThread::search(Stack* ss, int alpha, int beta, int depth, bool cutNode
         const Piece pc = pos.moved_piece(m);
         int hist = quiet ? mainHist[us][m.from() | (m.to() << 6)] +
                                ((ss - 1)->contHist ? (*(ss - 1)->contHist)[pc][m.to()] : 0) +
-                               ((ss - 2)->contHist ? (*(ss - 2)->contHist)[pc][m.to()] : 0)
+                               ((ss - 2)->contHist ? (*(ss - 2)->contHist)[pc][m.to()] : 0) +
+                               (P.pawnHistW ? pawnHist[pos.pawn_key() & 511][pc][m.to()] * P.pawnHistW / 128 : 0)
                          : captHist[pc][m.to()][m.is_ep() ? PAWN : (pos.piece_on(m.to()) == NO_PIECE ? 0 : type_of(pos.piece_on(m.to())))];
         int r = Reductions[quiet][std::min(depth, 63)][std::min(moveCount, 63)];
         int lmrDepth = std::max(depth - 1 - r / 1024, 0);
@@ -598,9 +605,12 @@ int SearchThread::search(Stack* ss, int alpha, int beta, int depth, bool cutNode
             if (prev && prev != Move::null()) counterMoves[(ss - 1)->piece][prev.to()] = bestMove;
             update_entry(mainHist[us][bestMove.from() | (bestMove.to() << 6)], bonus);
             updateCont(pos.moved_piece(bestMove), bestMove.to(), bonus);
+            auto& ph = pawnHist[pos.pawn_key() & 511];
+            if (P.pawnHistW) update_entry(ph[pos.moved_piece(bestMove)][bestMove.to()], bonus);
             for (int i = 0; i < nq; i++) {
                 update_entry(mainHist[us][quietsTried[i].from() | (quietsTried[i].to() << 6)], -bonus);
                 updateCont(pos.moved_piece(quietsTried[i]), quietsTried[i].to(), -bonus);
+                if (P.pawnHistW) update_entry(ph[pos.moved_piece(quietsTried[i])][quietsTried[i].to()], -bonus);
             }
         } else {
             update_entry(captHist[pos.moved_piece(bestMove)][bestMove.to()][capVictim(bestMove)], bonus);
@@ -612,6 +622,17 @@ int SearchThread::search(Stack* ss, int alpha, int beta, int depth, bool cutNode
         if (pm && pm != Move::null() && pm.is_quiet() && moveCount <= 2 && (ss - 1)->piece != NO_PIECE) {
             for (int i : {2, 3})
                 if ((ss - i)->contHist && (ss - i)->move != Move::null()) update_entry((*(ss - i)->contHist)[(ss - 1)->piece][pm.to()], -bonus);
+        }
+    }
+
+    // every move failed low: the opponent's quiet move that led here was a good one
+    if (P.priorBonus && !excluded && !rootNode && bestScore <= oldAlpha) {
+        Move pm = (ss - 1)->move;
+        if (pm && pm != Move::null() && pm.is_quiet() && (ss - 1)->piece != NO_PIECE) {
+            int b = history_bonus(depth) * P.priorBonus / 128;
+            update_entry(mainHist[~us][pm.from() | (pm.to() << 6)], b);
+            for (int i : {2, 3})
+                if ((ss - i)->contHist && (ss - i)->move != Move::null()) update_entry((*(ss - i)->contHist)[(ss - 1)->piece][pm.to()], b);
         }
     }
 
@@ -654,7 +675,7 @@ void SearchThread::search_root() {
 
     int maxDepth = hardNodes ? MAX_PLY - 10 : limits.depth ? limits.depth : MAX_PLY - 10;
     if (multiPV > 1 && id == 0 && !hardNodes && rootMoves.size() > 1) { search_root_multi(ss, maxDepth); return; }
-    int prevScore = 0;
+    int prevScore = 0, avgScore = 0;
     Move lastBest = Move::none();
     int stability = 0;
     for (rootDepth = 1; rootDepth <= maxDepth; rootDepth++) {
@@ -687,6 +708,8 @@ void SearchThread::search_root() {
         if (ss->pvLen > 0) bestMove = ss->pv[0];
         else bestMove = iterBest;
         bestScore = score;
+        const int scoreDrop = rootDepth > 1 ? avgScore - score : 0;
+        avgScore = rootDepth > 1 ? (avgScore + score) / 2 : score;
         prevScore = score;
         completedDepth = rootDepth;
 
@@ -715,7 +738,7 @@ void SearchThread::search_root() {
                 uint64_t tot = std::max<uint64_t>(nodes.load(), 1);
                 double frac = double(rootMoveNodes[bestMove.from() | (bestMove.to() << 6)]) / tot;
                 double nodeScale = (1.6 - frac) * 1.25;  // ~0.75 .. 2.0
-                double scoreScale = std::clamp(1.0 + (prevScore - score) * 0.0, 0.8, 1.4);
+                double scoreScale = std::clamp(1.0 + scoreDrop * P.tmScore / 1000.0, 0.8, 1.5);
                 if (rootDepth >= 5 && elapsed_ms() > softLimit * stabilityScale * nodeScale * scoreScale) break;
             }
         }

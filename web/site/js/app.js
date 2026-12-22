@@ -2047,7 +2047,7 @@ function pgnText(start, moves, white, black, res) {
 }
 const resultCode = (r) => (!r ? '*' : r.winner === 'w' ? '1-0' : r.winner === 'b' ? '0-1' : '1/2-1/2');
 $('copy-pgn').onclick = () => {
-  const eng = vsClone() ? 'Mihir (clone)' : `Tesseract 1.0.1 (level ${game.level})`;
+  const eng = vsClone() ? 'Mihir (clone)' : `Tesseract 1.1 (level ${game.level})`;
   const w = !vsEngine() ? 'White' : game.user === 'w' ? 'You' : eng, b = !vsEngine() ? 'Black' : game.user === 'b' ? 'You' : eng;
   copyText($('copy-pgn'), pgnText(game.start, game.moves, w, b, resultCode(game.result)), 'Copy PGN');
 };

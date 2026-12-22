@@ -18,12 +18,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y clang lld
-      - run: make -j4 CXX=clang++ ARCH="${{ matrix.arch.flag }}" LDFLAGS="-flto -fuse-ld=lld -pthread -static" EXE=tesseract-1.0.1-linux-x64-${{ matrix.arch.name }}
-      - run: ./tesseract-1.0.1-linux-x64-${{ matrix.arch.name }} bench
+      - run: make -j4 CXX=clang++ ARCH="${{ matrix.arch.flag }}" LDFLAGS="-flto -fuse-ld=lld -pthread -static" EXE=tesseract-1.1-linux-x64-${{ matrix.arch.name }}
+      - run: ./tesseract-1.1-linux-x64-${{ matrix.arch.name }} bench
       - uses: actions/upload-artifact@v4
         with:
           name: linux-${{ matrix.arch.name }}
-          path: tesseract-1.0.1-linux-x64-${{ matrix.arch.name }}
+          path: tesseract-1.1-linux-x64-${{ matrix.arch.name }}
 
   windows:
     runs-on: windows-latest
@@ -37,12 +37,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: msys2/setup-msys2@v2
         with: {msystem: CLANG64, install: make mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-lld}
-      - run: make -j4 CXX=clang++ ARCH="${{ matrix.arch.flag }}" LDFLAGS="-flto -pthread -static" EXE=tesseract-1.0.1-windows-x64-${{ matrix.arch.name }}.exe
-      - run: ./tesseract-1.0.1-windows-x64-${{ matrix.arch.name }}.exe bench
+      - run: make -j4 CXX=clang++ ARCH="${{ matrix.arch.flag }}" LDFLAGS="-flto -pthread -static" EXE=tesseract-1.1-windows-x64-${{ matrix.arch.name }}.exe
+      - run: ./tesseract-1.1-windows-x64-${{ matrix.arch.name }}.exe bench
       - uses: actions/upload-artifact@v4
         with:
           name: windows-${{ matrix.arch.name }}
-          path: tesseract-1.0.1-windows-x64-${{ matrix.arch.name }}.exe
+          path: tesseract-1.1-windows-x64-${{ matrix.arch.name }}.exe
 
   macos:
     runs-on: macos-latest
@@ -53,14 +53,14 @@ jobs:
           M=-mmacosx-version-min=11.0
           make -j4 CXX=clang++ ARCH="-arch arm64 -mcpu=apple-m1 $M" LDFLAGS="-flto -pthread -arch arm64 $M" BUILD=build-arm EXE=t-arm64
           make -j4 CXX=clang++ ARCH="-arch x86_64 -march=x86-64-v2 $M" LDFLAGS="-flto -pthread -arch x86_64 $M" BUILD=build-x86 EXE=t-x86_64
-          lipo -create t-arm64 t-x86_64 -output tesseract-1.0.1-macos
-      - run: ./tesseract-1.0.1-macos bench
+          lipo -create t-arm64 t-x86_64 -output tesseract-1.1-macos
+      - run: ./tesseract-1.1-macos bench
       - name: bench the Intel half too (needs Rosetta)
-        run: if arch -x86_64 /usr/bin/true 2>/dev/null; then arch -x86_64 ./tesseract-1.0.1-macos bench; else echo "no Rosetta on this runner"; fi
+        run: if arch -x86_64 /usr/bin/true 2>/dev/null; then arch -x86_64 ./tesseract-1.1-macos bench; else echo "no Rosetta on this runner"; fi
       - uses: actions/upload-artifact@v4
         with:
           name: macos
-          path: tesseract-1.0.1-macos
+          path: tesseract-1.1-macos
 
   release:
     if: startsWith(github.ref, 'refs/tags/')

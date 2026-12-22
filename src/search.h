@@ -62,6 +62,8 @@ struct SearchThread {
     int16_t pawnCorr[COLOR_NB][16384];
     int16_t npCorr[COLOR_NB][COLOR_NB][16384];  // [stm][piece color][non-pawn key]
 
+    int16_t pawnHist[512][PIECE_NB][SQ_NB];                 // [pawn structure][piece][to]
+
     void clear();
     void search_root();
     void search_root_multi(Stack* ss, int maxDepth);
