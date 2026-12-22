@@ -61,7 +61,7 @@ bool UCI::command(const std::string& line) {
     std::string cmd;
     is >> cmd;
     if (cmd == "uci") {
-        std::cout << "id name Tesseract 1.0\nid author Mihir (AI-built with Claude)\n"
+        std::cout << "id name Tesseract 1.0.1\nid author Mihir (AI-built with Claude)\n"
                   << "option name Hash type spin default 64 min 1 max 32768\n"
                   << "option name Threads type spin default 1 min 1 max 64\n"
                   << "option name MultiPV type spin default 1 min 1 max 5\n"

@@ -16,16 +16,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y clang lld
-      - run: make -C web/clone/native CXX=clang++ ARCH=-march=x86-64-v2 LDFLAGS="-fuse-ld=lld -pthread -static" EXE=mihir-bot-1.0-linux-x64
+      - run: make -C web/clone/native CXX=clang++ ARCH=-march=x86-64-v2 LDFLAGS="-fuse-ld=lld -pthread -static" EXE=mihir-bot-1.0.1-linux-x64
       - name: answers like a UCI engine
         run: |
-          out=$(printf 'uci\nisready\nposition startpos moves e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 c1e3\ngo wtime 60000 btime 60000\nquit\n' | web/clone/native/mihir-bot-1.0-linux-x64)
+          out=$(printf 'uci\nisready\nposition fen 8/8/8/8/8/8/8/8 w - - 0 1\nposition startpos moves e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 c1e3\ngo wtime 60000 btime 60000\nquit\n' | web/clone/native/mihir-bot-1.0.1-linux-x64)
           echo "$out"
           echo "$out" | grep -q '^bestmove [a-h][1-8][a-h][1-8]'
       - uses: actions/upload-artifact@v4
         with:
           name: linux
-          path: web/clone/native/mihir-bot-1.0-linux-x64
+          path: web/clone/native/mihir-bot-1.0.1-linux-x64
 
   windows:
     runs-on: windows-latest
@@ -35,33 +35,33 @@ jobs:
       - uses: actions/checkout@v4
       - uses: msys2/setup-msys2@v2
         with: {msystem: CLANG64, install: make mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-lld}
-      - run: make -C web/clone/native CXX=clang++ ARCH=-march=x86-64-v2 LDFLAGS="-pthread -static" EXE=mihir-bot-1.0-windows-x64.exe
+      - run: make -C web/clone/native CXX=clang++ ARCH=-march=x86-64-v2 LDFLAGS="-pthread -static" EXE=mihir-bot-1.0.1-windows-x64.exe
       - name: answers like a UCI engine
         run: |
-          out=$(printf 'uci\nisready\nposition startpos moves e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 c1e3\ngo wtime 60000 btime 60000\nquit\n' | web/clone/native/mihir-bot-1.0-windows-x64.exe)
+          out=$(printf 'uci\nisready\nposition fen 8/8/8/8/8/8/8/8 w - - 0 1\nposition startpos moves e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 c1e3\ngo wtime 60000 btime 60000\nquit\n' | web/clone/native/mihir-bot-1.0.1-windows-x64.exe)
           echo "$out"
           echo "$out" | grep -q '^bestmove [a-h][1-8][a-h][1-8]'
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: web/clone/native/mihir-bot-1.0-windows-x64.exe
+          path: web/clone/native/mihir-bot-1.0.1-windows-x64.exe
 
   macos:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       # two files, not one universal file: that would carry the 42 MB of networks twice
-      - run: make -C web/clone/native ARCH="-arch arm64 -mcpu=apple-m1 -mmacosx-version-min=11.0" LDFLAGS="-pthread -arch arm64 -mmacosx-version-min=11.0" EXE=mihir-bot-1.0-macos-apple-silicon
-      - run: make -C web/clone/native ARCH="-arch x86_64 -march=x86-64-v2 -mmacosx-version-min=11.0" LDFLAGS="-pthread -arch x86_64 -mmacosx-version-min=11.0" EXE=mihir-bot-1.0-macos-intel
+      - run: make -C web/clone/native ARCH="-arch arm64 -mcpu=apple-m1 -mmacosx-version-min=11.0" LDFLAGS="-pthread -arch arm64 -mmacosx-version-min=11.0" EXE=mihir-bot-1.0.1-macos-apple-silicon
+      - run: make -C web/clone/native ARCH="-arch x86_64 -march=x86-64-v2 -mmacosx-version-min=11.0" LDFLAGS="-pthread -arch x86_64 -mmacosx-version-min=11.0" EXE=mihir-bot-1.0.1-macos-intel
       - name: answers like a UCI engine
         run: |
-          q='uci\nisready\nposition startpos moves e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 c1e3\ngo wtime 60000 btime 60000\nquit\n'
-          out=$(printf "$q" | web/clone/native/mihir-bot-1.0-macos-apple-silicon); echo "$out"; echo "$out" | grep -q '^bestmove [a-h][1-8][a-h][1-8]'
-          if arch -x86_64 /usr/bin/true 2>/dev/null; then out=$(printf "$q" | arch -x86_64 web/clone/native/mihir-bot-1.0-macos-intel); echo "$out"; echo "$out" | grep -q '^bestmove [a-h][1-8][a-h][1-8]'; fi
+          q='uci\nisready\nposition fen 8/8/8/8/8/8/8/8 w - - 0 1\nposition startpos moves e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 c1e3\ngo wtime 60000 btime 60000\nquit\n'
+          out=$(printf "$q" | web/clone/native/mihir-bot-1.0.1-macos-apple-silicon); echo "$out"; echo "$out" | grep -q '^bestmove [a-h][1-8][a-h][1-8]'
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then out=$(printf "$q" | arch -x86_64 web/clone/native/mihir-bot-1.0.1-macos-intel); echo "$out"; echo "$out" | grep -q '^bestmove [a-h][1-8][a-h][1-8]'; fi
       - uses: actions/upload-artifact@v4
         with:
           name: macos
-          path: web/clone/native/mihir-bot-1.0-macos-*
+          path: web/clone/native/mihir-bot-1.0.1-macos-*
 
   release:
     if: startsWith(github.ref, 'refs/tags/')
@@ -72,9 +72,11 @@ jobs:
         with: {path: dist, merge-multiple: true}
       - uses: softprops/action-gh-release@v2
         with:
-          name: Mihir bot 1.0
+          name: Mihir bot 1.0.1
           make_latest: false
           body: |
             A UCI chess engine that plays like Mihir: it guesses his moves, mistakes included. The same bot as on https://tesseract-chess.pages.dev, for chess apps like Cute Chess, Arena or En Croissant.
             Built on Maia-2 and Maia4All (University of Toronto, CSSLab); GPL-3.0. Source: web/clone.
+
+            Changed since 1.0: an impossible position (such as a missing king) is ignored instead of crashing the bot. It plays the same moves as 1.0.
           files: dist/*

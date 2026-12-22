@@ -1,6 +1,6 @@
 # Builds the downloadable Mihir bot (a UCI engine). Networks, opening book and Tesseract's net are built in.
 #   make                      -> ./mihir-bot for this computer
-#   make ARCH=-march=x86-64-v3 EXE=mihir-bot-1.0-linux-x64-avx2 LDFLAGS="-pthread -static"
+#   make ARCH=-march=x86-64-v3 EXE=mihir-bot-1.0.1-linux-x64-avx2 LDFLAGS="-pthread -static"
 CXX     ?= clang++
 EXE     ?= mihir-bot
 ROOT    := $(abspath ../../..)

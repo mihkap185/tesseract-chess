@@ -269,7 +269,7 @@ int main() {
         std::string cmd;
         is >> cmd;
         if (cmd == "uci") {
-            std::cout << "id name Mihir bot 1.0\nid author Mihir Kapoor (AI-built with Claude; networks from Maia-2 and Maia4All)\n"
+            std::cout << "id name Mihir bot 1.0.1\nid author Mihir Kapoor (AI-built with Claude; networks from Maia-2 and Maia4All)\n"
                          "option name TopMoveOnly type check default false\n"
                          "option name Seed type spin default 0 min 0 max 2147483647\n"
                          "uciok" << std::endl;
@@ -290,9 +290,15 @@ int main() {
         } else if (cmd == "position") {
             std::string tok, fen;
             is >> tok;
-            if (tok == "startpos") { fen = StartFen; fromStart = true; is >> tok; }
-            else if (tok == "fen") { fromStart = false; while (is >> tok && tok != "moves") fen += tok + " "; }
+            const bool start = tok == "startpos";
+            if (start) { fen = StartFen; is >> tok; }
+            else if (tok == "fen") while (is >> tok && tok != "moves") fen += tok + " ";
             else continue;
+            if (!Position::valid_fen(fen)) {
+                std::cout << "info string illegal position ignored: " << fen << std::endl;
+                continue;
+            }
+            fromStart = start;
             pos.set_fen(fen);
             moves.clear();
             while (is >> tok) {
