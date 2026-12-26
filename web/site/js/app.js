@@ -37,6 +37,7 @@ const SETS = [
   { id: 'rhosgfx', name: 'Pixel' },
 ];
 
+import { net, connect, disconnect, send as netSend, createGame, readCode, forgetKeys } from './online.js?v=1';
 const $ = (id) => document.getElementById(id);
 const els = {
   board: $('board'), levels: $('levels'), lvlOut: $('lvl-out'), side: $('side'), status: $('status'), statusText: $('status-text'),
@@ -52,7 +53,7 @@ const settings = {
   level: saved.level ?? 10, side: saved.side ?? 'w', theme: saved.theme ?? 'slate', set: saved.set ?? 'cburnett',
   coords: saved.coords ?? true, sound: saved.sound ?? true, showEval: saved.showEval ?? false,
   ideas: saved.showIdeas ?? false, lines: saved.lines ?? 3, ideasWho: saved.ideasWho ?? 'tesseract', strength: saved.ideaStrength ?? 'full', aStrength: saved.aStrength ?? 'full',
-  opp: saved.opp ?? 'engine', tc: saved.tc ?? '0', pr: saved.pr ?? 1200, prn: saved.prn ?? 0,
+  opp: saved.opp ?? 'engine', friend: saved.friend ?? (saved.game?.opp === 'human' ? 'here' : 'online'), tc: saved.tc ?? '0', pr: saved.pr ?? 1200, prn: saved.prn ?? 0,
 };
 const TCS = ['0', '1+0', '3+2', '5+0', '10+0', '10+5', '15+10', '30+0'];
 const tcOf = (id) => { if (id === '0') return null; const [m, i] = id.split('+').map(Number); return { base: m * 60000, inc: i * 1000 }; };
@@ -270,7 +271,7 @@ function onEngineLine(line) {
   if (line.startsWith('info depth')) {
     const d = line.match(/ depth (\d+)/);
     lastInfo = { depth: d ? +d[1] : 0, ...parseScore(line) };
-    if (thinking && !vsClone() && mode === 'play') setStatus(`Tesseract is thinking · depth ${lastInfo.depth}`, 'thinking');
+    if (thinking && vsTess() && mode === 'play') setStatus(`Tesseract is thinking · depth ${lastInfo.depth}`, 'thinking');
   } else if (line.startsWith('bestmove')) {
     const best = line.split(' ')[1];
     const token = thinkToken;
@@ -285,9 +286,12 @@ function onEngineLine(line) {
 }
 
 const engineColor = () => (game.user === 'w' ? 'b' : 'w');
-const vsEngine = () => game.opp !== 'human'; // any bot: Tesseract or Mihir's clone
+const vsEngine = () => game.opp !== 'human'; // you play one side: against a bot, or a friend online
 const vsClone = () => game.opp === 'clone';
-const oppName = () => (vsClone() ? 'Mihir' : 'Tesseract');
+const vsTess = () => game.opp === 'engine';
+const online = () => game.opp === 'online';
+const netLive = () => online() && !!game.code && !!game.live && !game.result; // an online game is being played
+const oppName = () => (vsClone() ? 'Mihir' : online() ? 'Your friend' : 'Tesseract');
 
 // ---------- Mihir's clone: a bot that predicts his moves (its own worker, downloaded only when first used) ----------
 const CLONE_V = 2; // bump when anything in /clone/ changes
@@ -341,7 +345,7 @@ function cloneMove() {
 }
 
 function maybeEngineMove() {
-  if (!vsEngine() || (!engineReady && !vsClone()) || thinking || game.result || !rulesMod) return;
+  if (!vsEngine() || online() || (!engineReady && !vsClone()) || thinking || game.result || !rulesMod) return;
   if (turnAt(game.start, game.moves) !== engineColor()) return;
   thinking = true; thinkStart = performance.now(); thinkToken++; lastInfo = null;
   if (vsClone()) { cloneMove(); render(); return; }
@@ -370,9 +374,9 @@ function startIdeasWorker() {
     else if (m.type === 'line') onIdeasLine(m.line);
   };
 }
-const ideasVisible = () => mode === 'analysis' || (mode === 'play' && settings.ideas);
+const ideasVisible = () => mode === 'analysis' || (mode === 'play' && settings.ideas && !netLive()); // no engine help against a friend
 const mihirIdeas = () => settings.ideasWho === 'mihir' && ideasVisible();
-const strengthSetting = () => (mode === 'analysis' ? settings.aStrength : vsEngine() && !vsClone() ? settings.strength : 'full');
+const strengthSetting = () => (mode === 'analysis' ? settings.aStrength : vsTess() ? settings.strength : 'full');
 const ideasLevel = () => (strengthSetting() === 'full' ? 10 : mode === 'play' ? game.level : settings.level);
 function requestIdeas() {
   if (!rulesMod) return;
@@ -491,7 +495,7 @@ function renderIdeas() {
   const lvl = ideasLevel();
   $('ideas-off').hidden = mode !== 'play';
   const him = mihirIdeas();
-  $('strength').hidden = him || (mode === 'play' && (!vsEngine() || vsClone()));
+  $('strength').hidden = him || (mode === 'play' && !vsTess());
   box.querySelectorAll('#who button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.who === settings.ideasWho)));
   box.querySelector('[data-s="level"]').textContent = mode === 'play' ? `Level ${game.level} (your game)` : `Level ${settings.level}`;
   box.querySelectorAll('#strength button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.s === strengthSetting())));
@@ -764,7 +768,7 @@ const pieceSrc = (pc) => `/pieces/${settings.set}/${pc}.svg`;
 let selected = null, shownKey = null;
 // premove: one move queued while Tesseract thinks, played the moment it replies (like Lichess)
 let premove = null; // { from, to }
-const premoving = () => mode === 'play' && look === null && vsEngine() && thinking && !game.result;
+const premoving = () => mode === 'play' && look === null && !game.result && (online() ? netLive() && turnAt(game.start, game.moves) !== game.user : vsEngine() && thinking);
 // squares a piece could reach once the engine has moved: piece geometry only, ignoring other pieces
 function premoveDests(sq, pc) {
   const f = FILES.indexOf(sq[0]), r = +sq[1], out = [];
@@ -897,6 +901,7 @@ function render() {
   renderClocks();
   $('undo').disabled = thinking || !rulesMod || !canTakeBack();
   showOppFields();
+  renderNet();
   if (mode === 'analysis') {
     $('nav-first').disabled = $('nav-prev').disabled = ana.ply === 0;
     $('nav-next').disabled = $('nav-last').disabled = ana.ply >= ana.moves.length;
@@ -951,7 +956,11 @@ function renderMoves() {
   els.movesEmpty.hidden = sans.length > 0;
   const curEl = els.movelist.querySelector('.cur');
   if ((mode === 'play' && look === null) || !curEl) els.moves.scrollTop = els.moves.scrollHeight;
-  else curEl.scrollIntoView({ block: 'nearest' });
+  else { // scroll the list only: scrollIntoView would move the whole page and push the board off the screen
+    const c = curEl.getBoundingClientRect(), l = els.moves.getBoundingClientRect();
+    if (c.top < l.top) els.moves.scrollTop -= l.top - c.top + 8;
+    else if (c.bottom > l.bottom) els.moves.scrollTop += c.bottom - l.bottom + 8;
+  }
   if (mode === 'play') game._sans = sans;
 }
 
@@ -982,6 +991,7 @@ function renderStatus() {
     return;
   }
   if (game.result) return setStatus(resultText(game.result), '');
+  if (online()) return setStatus(...netStatus());
   if (!vsEngine()) return setStatus(`${colorName(turnAt(game.start, game.moves))} to move`, 'you');
   if (vsClone()) {
     if (clone.state === 'error' && !thinking && turnAt(game.start, game.moves) !== game.user) {
@@ -1007,9 +1017,11 @@ function showOver() {
   const head = winner === null ? 'Draw.' : !vsEngine() ? `${colorName(winner)} wins.` : winner === game.user ? 'You win.' : `${oppName()} wins.`;
   const box = document.createElement('div');
   box.className = 'over';
-  box.innerHTML = `<div><strong>${head}</strong><span>By ${why}${vsEngine() && !vsClone() ? `, level ${game.level}` : ''}.</span></div><div class="over-actions"><button type="button" class="pill pill-accent over-review" data-a="review"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 4 4-7 5 9"/></svg>Review game</button><button type="button" class="pill pill-outline" data-a="again">Play again</button></div>`;
+  box.innerHTML = `<div><strong>${head}</strong><span>By ${why}${vsTess() ? `, level ${game.level}` : ''}.</span></div><div class="over-actions"><button type="button" class="pill pill-accent over-review" data-a="review"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 4 4-7 5 9"/></svg>Review game</button><button type="button" class="pill pill-outline" data-a="again">Play again</button></div>`;
   box.querySelector('[data-a="review"]').onclick = () => { analyzeGame(); startReview(); };
-  box.querySelector('[data-a="again"]').onclick = newGame;
+  const again = box.querySelector('[data-a="again"]');
+  if (online()) again.textContent = 'Rematch';
+  again.onclick = online() ? askRematch : newGame;
   els.board.parentElement.appendChild(box);
   recordGame();
 }
@@ -1103,7 +1115,7 @@ function onEvalLine(line) {
 }
 const resetEval = () => {
   els.evalbar.title = 'Evaluation (working it out…)'; els.evalbar.querySelector('i').style.height = '50%'; $('eval-num').textContent = '0.0'; $('eval-num').className = 'w'; };
-const evalShown = () => mode === 'analysis' || (settings.showEval && mode === 'play'); // Analysis always shows it
+const evalShown = () => mode === 'analysis' || (settings.showEval && mode === 'play' && !netLive()); // Analysis always shows it
 
 // ---------- clocks ----------
 const clockLeft = (c) => {
@@ -1129,7 +1141,7 @@ function renderClocks() {
   order.forEach((c, i) => {
     const el = els2[i];
     el.dataset.c = c;
-    el.querySelector('span').textContent = vsEngine() ? (c === game.user ? 'You' : oppName()) : colorName(c);
+    el.querySelector('span').textContent = vsEngine() ? (c === game.user ? 'You' : online() ? 'Friend' : oppName()) : colorName(c);
     const left = clockLeft(c);
     el.querySelector('b').textContent = fmtClock(left);
     el.classList.toggle('on', !game.result && turn === c && game.moves.length > 0);
@@ -1138,6 +1150,7 @@ function renderClocks() {
 }
 function tickClocks() {
   if (!game.tc || !game.clock || game.result || !rulesMod) return;
+  if (online()) { if (mode === 'play') renderClocks(); return; } // the server decides when time is up
   // his clock waits while he is still downloading
   if (vsClone() && clone.state !== 'ready' && turnAt(game.start, game.moves) !== game.user) game.turnStart = Date.now();
   const turn = turnAt(game.start, game.moves);
@@ -1230,6 +1243,7 @@ function play(uci) {
     game.turnStart = Date.now();
   }
   game.moves.push(uci);
+  if (online() && mover === game.user) sendMove(uci);
   look = null; // a new move brings you back to the live position
   // Tesseract moved while you had a piece picked up (to premove): keep it picked up, unless it was captured,
   // so your next click finishes the move instead of being lost
@@ -1270,6 +1284,7 @@ function canMove(pc) {
   if (mode === 'analysis') return pc[0] === turnAt(v.start, v.moves);
   if (mode === 'puzzle') return pz.state === 'solving' && !pz.busy && pc[0] === pz.color && turnAt(v.start, v.moves) === pz.color;
   if (game.result || look !== null) return false;
+  if (online()) return netLive() && pc[0] === game.user;
   if (thinking) return vsEngine() && pc[0] === game.user;
   const turn = turnAt(game.start, game.moves);
   if (!vsEngine()) return pc[0] === turn;
@@ -1778,6 +1793,10 @@ function sound(kind) {
 // ---------- modes ----------
 function setMode(m) {
   if (m === 'editor') { const v = view(); loadEditor(rulesMod ? fenOf(v.start, v.moves) : START); }
+  if (netLive() && (m === 'analysis' || m === 'editor')) { // no engine help while a friend waits for your move
+    if (mode === 'play') { netSay('Analysis opens when this game is over.', 5000); return; }
+    m = 'play';
+  }
   const was = mode;
   mode = m;
   document.querySelectorAll('#modes button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.mode === m)));
@@ -1804,10 +1823,11 @@ function openAnalysis(start, moves, ply, you = null, src = '') {
   setMode('analysis');
 }
 function analyzeGame() {
+  if (netLive()) return;
   const fresh = !(ana.start === game.start && sameLine(ana.main, game.moves, Math.max(ana.main.length, game.moves.length)) && ana.review);
   if (fresh) { ana.start = game.start; ana.main = []; ana.review = null; }
   ana.you = vsEngine() ? game.user : null;
-  ana.src = vsClone() ? 'vs Mihir' : vsEngine() ? `vs Tesseract level ${game.level}` : '';
+  ana.src = vsClone() ? 'vs Mihir' : online() ? 'vs a friend' : vsEngine() ? `vs Tesseract level ${game.level}` : '';
   ana.moves = game.moves.slice(); ana.ply = ana.moves.length;
   setMode('analysis');
 }
@@ -1815,12 +1835,15 @@ function analyzeGame() {
 function showBoard() {
   if (els.board.getBoundingClientRect().top < 60) $('play').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
 }
+const wantOpp = () => (settings.opp === 'human' && settings.friend === 'online' ? 'online' : settings.opp);
 function startFrom(start, user) {
   thinkToken++;
   if (thinking) startWorker();
   thinking = false;
   premove = null;
-  const opp = settings.opp;
+  if (start && wantOpp() === 'online') { settings.friend = 'here'; buildOpp(); } // online games start from the normal position
+  const opp = wantOpp();
+  leaveRoom();
   game.start = start; game.moves = []; game.user = opp === 'human' ? 'w' : user; game.level = settings.level; game.opp = opp;
   game.seed = Math.floor(Math.random() * 2e9);
   game.tc = tcOf(settings.tc);
@@ -1848,6 +1871,7 @@ function newGame() {
 
 // against Tesseract there must be a move of yours to take back (not only its first move)
 function canTakeBack() {
+  if (online()) return false;
   if (!game.moves.length) return false;
   if (!vsEngine()) return true;
   const first = turnAt(game.start, []);
@@ -1901,17 +1925,26 @@ function buildSide() {
 }
 // switching opponent starts a new game at once, so the fields always follow the game on the board
 function showOppFields() {
-  $('side-field').hidden = !vsEngine();
-  $('level-field').hidden = !vsEngine() || vsClone();
+  $('side-field').hidden = !vsEngine() || (online() && !!game.code);
+  $('level-field').hidden = !vsTess();
   $('clone-note').hidden = !vsClone();
 }
 function buildOpp() {
   $('opp').querySelectorAll('button').forEach((b) => {
     b.setAttribute('aria-pressed', String(b.dataset.opp === settings.opp));
     b.onclick = () => {
+      if (b.dataset.opp !== settings.opp && !leaveOk()) return;
       settings.opp = b.dataset.opp;
       buildOpp(); persist();
-      if (game.opp !== settings.opp) newGame(); // switching opponent starts a fresh game right away
+      if (game.opp !== wantOpp()) newGame(); // switching opponent starts a fresh game right away
+    };
+  });
+  $('friend').querySelectorAll('button').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.friend === settings.friend));
+    b.onclick = () => {
+      settings.friend = b.dataset.friend;
+      buildOpp(); persist();
+      if (game.opp !== wantOpp()) newGame();
     };
   });
   showOppFields();
@@ -1987,12 +2020,13 @@ function buildStyle() {
 }
 
 const flip = () => { setFlip(!flipped); render(); };
-$('new').onclick = newGame;
+$('new').onclick = () => (online() && !game.code ? hostGame() : newGame());
 $('undo').onclick = undo;
 $('flip').onclick = flip;
 $('a-flip').onclick = flip;
 $('resign').onclick = () => {
   if (game.result || !game.moves.length) return;
+  if (online()) { if (confirm('Resign this game?') && !netSend({ t: 'resign', n: game.n })) netSay('Not connected. Try again in a moment.', 4000); return; }
   const loser = vsEngine() ? game.user : turnAt(game.start, game.moves);
   look = null;
   game.result = { winner: loser === 'w' ? 'b' : 'w', why: 'resignation' };
@@ -2047,7 +2081,7 @@ function pgnText(start, moves, white, black, res) {
 }
 const resultCode = (r) => (!r ? '*' : r.winner === 'w' ? '1-0' : r.winner === 'b' ? '0-1' : '1/2-1/2');
 $('copy-pgn').onclick = () => {
-  const eng = vsClone() ? 'Mihir (clone)' : `Tesseract 1.1 (level ${game.level})`;
+  const eng = vsClone() ? 'Mihir (clone)' : online() ? 'Friend' : `Tesseract 1.1 (level ${game.level})`;
   const w = !vsEngine() ? 'White' : game.user === 'w' ? 'You' : eng, b = !vsEngine() ? 'Black' : game.user === 'b' ? 'You' : eng;
   copyText($('copy-pgn'), pgnText(game.start, game.moves, w, b, resultCode(game.result)), 'Copy PGN');
 };
@@ -2068,6 +2102,7 @@ function readHash() {
   const q = new URLSearchParams(h);
   history.replaceState(null, '', location.pathname + location.search);
   if (q.has('puzzle')) { if (pz.practice) { pz.practice = false; pz.queue = pz.cur = null; } pz.wantId = Math.max(0, (parseInt(q.get('puzzle'), 10) || 1) - 1); setMode('puzzle'); if (pz.list) nextPuzzle(pz.wantId); return true; }
+  if (q.has('game')) { const code = readCode(q.get('game')); if (code) joinGame(code); else netSay('That game link is not complete.', 6000); return !!code; }
   if (!q.has('fen') && !q.has('moves')) return false;
   let start = q.has('fen') ? q.get('fen').replace(/_/g, ' ').trim() : null;
   if (start === 'startpos' || start === START) start = null;
@@ -2126,6 +2161,217 @@ els.sound.onchange = () => { settings.sound = els.sound.checked; persist(); };
 $('copy-build').onclick = () => copyText($('copy-build'), $('build-cmd').textContent, 'Copy');
 $('copy-build-mihir').onclick = () => copyText($('copy-build-mihir'), $('build-cmd-mihir').textContent, 'Copy');
 
+// ---------- online friend games: the game lives on the server (see online.js), this keeps the page in step ----------
+const QUICK = ['Hi!', 'Good luck!', 'Nice move!', 'Oops', 'Thinking…', 'Good game!', 'Thanks!', 'Rematch?']; // same order as the server counts them
+const room = { here: {}, draw: null, rematch: null, pending: null, busy: false, muted: false, note: '', noteT: 0, sayT: 0 };
+const friendColor = () => (game.user === 'w' ? 'b' : 'w');
+const roomUrl = () => `${location.origin}/#game=${game.code}`;
+
+function netSay(text, ms = 0) { // a line above the buttons; stays until replaced unless ms is given
+  clearTimeout(room.noteT);
+  room.note = text;
+  if (ms) room.noteT = setTimeout(() => { room.note = ''; renderNet(); }, ms);
+  renderNet();
+}
+const leaveOk = () => !netLive() || confirm('Leave this online game?\n\nIt is not over: your clock keeps running, and you can come back with the same link.');
+function leaveRoom() {
+  if (online() && game.code && !game.live) netSend({ t: 'cancel' });
+  disconnect();
+  Object.assign(room, { here: {}, draw: null, rematch: null, pending: null, muted: false, note: '' });
+  Object.assign(game, { code: null, n: 0, live: false });
+  $('chat-list').innerHTML = ''; $('say').hidden = true;
+}
+async function hostGame() {
+  if (room.busy) return;
+  room.busy = true; netSay('');
+  const res = await createGame(settings.tc, settings.side);
+  room.busy = false;
+  if (!online() || game.code) return; // moved on while waiting
+  if (res.error) return netSay(res.error);
+  game.code = res.code;
+  persist(); connect(res.code); render();
+}
+function joinGame(code) {
+  if (online() && game.code === code && net.code === code && net.state !== 'elsewhere') return;
+  settings.opp = 'human'; settings.friend = 'online';
+  startFrom(null, 'w');
+  game.code = code;
+  buildOpp(); persist(); connect(code); render();
+}
+function sendMove(m) {
+  room.pending = { m, ply: game.moves.length - 1 };
+  room.draw = null;
+  netSend({ t: 'move', m, ply: room.pending.ply, n: game.n }); // if this fails, it is sent again after reconnecting
+}
+function askRematch() {
+  if (!netSend({ t: 'rematch', n: game.n })) netSay(net.state === 'connecting' ? 'Not connected. Try again in a moment.' : 'This game is closed. Press New game to start another.', 5000);
+}
+net.on = (m) => {
+  if (!online()) return;
+  if (m.t === 'said') return heardChat(m);
+  if (m.t === 'slow') return netSay('Slow down a little.', 3000);
+  if (m.t === 'no') { room.pending = null; return; }
+  if (m.t === 'state') return netState(m);
+  if (net.state === 'full' || (net.state === 'gone' && !game.result)) { // cannot get in: back to the start of the form
+    const why = net.state === 'full' ? 'That game already has two players.' : 'No game with that code. It may have been closed.';
+    leaveRoom(); persist(); render(); netSay(why);
+    return;
+  }
+  render();
+};
+function netState(m) {
+  Object.assign(room, { here: m.here, draw: m.draw, rematch: m.rematch });
+  if (!m.started) { game.user = m.you; setFlip(m.you === 'b'); persist(); return render(); }
+  if (!game.live || game.n !== m.n) { // the game begins (or a rematch, or we return to one on a new device)
+    const again = !!game.live;
+    Object.assign(game, { start: null, moves: m.moves.slice(), user: m.you, live: true, n: m.n, tc: m.tc, clockHist: [], recorded: false, result: null, seed: Math.floor(Math.random() * 2e9) });
+    room.pending = null; premove = null; selected = null; look = null;
+    document.querySelector('.over')?.remove();
+    if (mode !== 'play') setMode('play');
+    setFlip(m.you === 'b');
+    netSay('');
+    if (!m.moves.length) { sound('move'); showBoard(); if (again) chatLine(null, 'New game: colors swapped.'); }
+  }
+  const p = room.pending;
+  if (p && m.moves.length === p.ply && !m.result) { // our last move has not arrived yet
+    if (m.first) netSend({ t: 'move', m: p.m, ply: p.ply, n: game.n });
+    return render();
+  }
+  room.pending = null;
+  game.clock = m.clock; game.turnStart = Date.now();
+  const mine = game.moves.length, next = m.moves[mine];
+  if (m.moves.length === mine + 1 && sameLine(game.moves, m.moves, mine) && !game.result) {
+    play(next); // the friend's move, with its sound and slide
+    game.clock = m.clock; game.turnStart = Date.now();
+    if (premove) setTimeout(runPremove, 60);
+  } else if (m.moves.length !== mine || !sameLine(game.moves, m.moves, mine)) {
+    game.moves = m.moves.slice(); selected = null; premove = null; look = null;
+    document.querySelector('.promo')?.remove();
+  }
+  const was = game.result;
+  if (m.result && (!was || was.winner !== m.result.winner || was.why !== m.result.why)) {
+    if (was) game.recorded = false;
+    game.result = m.result; premove = null; selected = null; look = null;
+    if (mode === 'play') sound('end');
+    persist(); render(); showOver(); recordGame();
+    return;
+  }
+  if (!m.result && was) { game.result = null; document.querySelector('.over')?.remove(); }
+  persist(); render();
+}
+function netStatus() {
+  if (!game.code) return ['Create a game link, or enter a code', ''];
+  if (net.state === 'elsewhere') return ['This game is open in another tab', ''];
+  if (net.state !== 'on') return [game.live ? 'Reconnecting…' : 'Connecting…', 'thinking'];
+  if (!game.live) return ['Waiting for your friend to join', 'thinking'];
+  return turnAt(game.start, game.moves) === game.user ? ['Your move', 'you'] : ["Your friend's move", 'you'];
+}
+function renderNet() {
+  const on = online(), idle = on && !game.code, wait = on && !!game.code && !game.live, live = netLive(), over = on && !!game.live && !!game.result;
+  const up = net.state === 'on', other = friendColor();
+  $('friend-field').hidden = settings.opp !== 'human' || (on && !!game.code);
+  $('tc').closest('.field').hidden = on && !!game.code;
+  $('net-wait').hidden = !wait;
+  if (wait) { $('net-link').value = roomUrl(); $('net-code').textContent = game.code.toUpperCase(); }
+  $('net-join').hidden = !idle;
+  $('new').hidden = live;
+  $('new').disabled = room.busy;
+  $('new').textContent = idle ? (room.busy ? 'Creating…' : 'Create game link') : wait ? 'Cancel' : 'New game';
+  $('new').className = 'pill ' + (wait || over ? 'pill-outline' : 'pill-light');
+  $('undo').hidden = on;
+  $('rematch').hidden = !over;
+  $('rematch').disabled = !up || room.rematch === game.user;
+  $('rematch').textContent = room.rematch === game.user ? 'Rematch asked' : room.rematch === other ? 'Accept rematch' : 'Rematch';
+  $('play-actions').hidden = live;
+  $('resign').hidden = on && !live;
+  $('draw').hidden = !live;
+  $('play-quick').className = 'quick ' + (on ? 'three' : 'four');
+  $('draw').disabled = !live || !up || !game.moves.length || room.draw === game.user;
+  $('draw').lastChild.textContent = room.draw === game.user ? 'Draw offered' : 'Offer draw';
+  document.querySelector('[data-pane="play"] .eval-toggle').hidden = live;
+  $('ideas-toggle').hidden = live;
+  for (const id of ['to-analysis', 'to-review', 'analyze']) $(id).hidden = live;
+  const again = document.querySelector('.over [data-a="again"]');
+  if (again && on) { again.textContent = $('rematch').textContent; again.disabled = $('rematch').disabled; }
+  // offers from the friend
+  const ask = live && room.draw === other ? 'Your friend offers a draw.' : over && room.rematch === other ? 'Your friend wants a rematch.' : '';
+  $('net-offer').hidden = !ask;
+  $('net-offer').firstChild.textContent = ask;
+  $('offer-no').hidden = over;
+  // one line for whatever needs attention
+  let note = room.note;
+  if (!note && on && game.live && net.state === 'elsewhere') note = 'This game is open in another tab or window. ';
+  if (!note && live && up && !room.here[other]) note = `Your friend is disconnected. They can come back with the same link${game.tc && game.moves.length ? '; the clocks keep running' : ''}.`;
+  if (!note && over && up && !room.here[other]) note = 'Your friend has left.';
+  const box = $('net-note');
+  if (box.dataset.text !== note) {
+    box.dataset.text = note; box.textContent = note;
+    if (note && net.state === 'elsewhere' && !room.note) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'link'; b.textContent = 'Play here'; b.onclick = () => connect(game.code);
+      box.appendChild(b);
+    }
+  }
+  box.hidden = !note;
+  $('chat').hidden = !(on && game.live && mode === 'play');
+  $('chat').querySelectorAll('.chat-quick button, form button').forEach((b) => (b.disabled = !up));
+}
+function chatLine(from, text) {
+  const li = document.createElement('li');
+  if (from) {
+    const b = document.createElement('b');
+    b.textContent = from === game.user ? 'You' : 'Friend';
+    li.className = from === game.user ? 'me' : '';
+    li.append(b);
+  }
+  li.append(text);
+  const list = $('chat-list');
+  list.append(li);
+  while (list.children.length > 100) list.firstChild.remove();
+  list.scrollTop = list.scrollHeight;
+}
+function heardChat(m) {
+  const text = m.k === undefined ? String(m.text) : QUICK[m.k];
+  if (!text || (room.muted && m.from !== game.user)) return;
+  chatLine(m.from, text);
+  if (m.from === game.user || mode !== 'play') return;
+  const say = $('say'); // also over the board for a moment: on a phone the chat is further down
+  say.textContent = text.length > 90 ? text.slice(0, 88) + '…' : text;
+  say.hidden = false;
+  clearTimeout(room.sayT);
+  room.sayT = setTimeout(() => { say.hidden = true; }, 4000);
+}
+QUICK.forEach((q, k) => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.textContent = q;
+  b.onclick = () => netSend({ t: 'quick', k });
+  $('chat-quick').append(b);
+});
+$('chat-form').onsubmit = (e) => {
+  e.preventDefault();
+  const text = $('chat-text').value.trim();
+  if (text && netSend({ t: 'chat', text })) $('chat-text').value = '';
+};
+$('chat-mute').onclick = () => {
+  room.muted = !room.muted;
+  $('chat-mute').textContent = room.muted ? 'Unmute friend' : 'Mute friend';
+  $('chat-mute').setAttribute('aria-pressed', String(room.muted));
+  if (room.muted) $('say').hidden = true;
+};
+$('net-copy').onclick = () => copyText($('net-copy'), roomUrl(), 'Copy link');
+$('net-link').onfocus = () => $('net-link').select();
+$('net-join').onsubmit = (e) => {
+  e.preventDefault();
+  const code = readCode($('join-code').value);
+  if (!code) return netSay('A code has 6 letters and numbers.', 5000);
+  $('join-code').value = '';
+  joinGame(code);
+};
+$('rematch').onclick = askRematch;
+$('draw').onclick = () => netSend({ t: 'draw', n: game.n });
+$('offer-yes').onclick = () => (game.result ? askRematch() : netSend({ t: 'draw', n: game.n }));
+$('offer-no').onclick = () => netSend({ t: 'nodraw', n: game.n });
+
 // ---------- start ----------
 applyTheme();
 buildLevels();
@@ -2152,6 +2398,7 @@ TesseractEngine({ locateFile: (p) => '/engine/' + p, print: () => {}, printErr: 
   if (!readHash()) {
     if (saved.mode === 'puzzle') setMode('puzzle');
     else render();
+    if (online() && game.code) connect(game.code); // back in the game after a reload
   }
   if (game.result && mode === 'play') showOver();
   maybeEngineMove();
@@ -2166,7 +2413,7 @@ $('reset-all').onclick = () => {
   const ok = confirm('Reset everything?\n\nThis clears your puzzle rating and solved puzzles, your saved mistakes, your game history, the current game and analysis, and all settings (level, time control, board, pieces, sounds). It cannot be undone.');
   if (!ok) return;
   resetting = true;
-  try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(PZ_KEY); localStorage.removeItem(HIST_KEY); localStorage.removeItem(MIS_KEY); } catch { /* ignore */ }
+  try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(PZ_KEY); localStorage.removeItem(HIST_KEY); localStorage.removeItem(MIS_KEY); forgetKeys(); } catch { /* ignore */ }
   location.replace(location.pathname);
 };
 
@@ -2209,9 +2456,9 @@ function renderHistory() {
     row.innerHTML = '<b class="hist-tag"></b><span class="hist-main"><span class="hist-who"></span><span class="hist-meta"></span></span>';
     row.querySelector('.hist-tag').textContent = tag;
     row.querySelector('.hist-tag').classList.add('t-' + kind);
-    row.querySelector('.hist-who').textContent = vsT ? `${g.user === 'w' ? 'White' : 'Black'} vs ${g.opp === 'clone' ? 'Mihir' : `Tesseract · level ${g.level}`}` : 'Friend game';
+    row.querySelector('.hist-who').textContent = vsT ? `${g.user === 'w' ? 'White' : 'Black'} vs ${g.opp === 'clone' ? 'Mihir' : g.opp === 'online' ? 'a friend' : `Tesseract · level ${g.level}`}` : 'Friend game';
     row.querySelector('.hist-meta').textContent = `${n} ${n === 1 ? 'move' : 'moves'} · by ${g.result.why.replace(/ \(.*\)$/, '')}${g.tc ? ' · ' + g.tc : ''} · ${when}`;
-    const whose = vsT ? [g.user, g.opp === 'clone' ? 'vs Mihir' : `vs Tesseract level ${g.level}`] : [];
+    const whose = vsT ? [g.user, g.opp === 'clone' ? 'vs Mihir' : g.opp === 'online' ? 'vs a friend' : `vs Tesseract level ${g.level}`] : [];
     row.onclick = () => openAnalysis(g.start, g.moves, g.moves.length, ...whose);
     const rev = document.createElement('button');
     rev.type = 'button'; rev.className = 'hist-review'; rev.textContent = 'Review';

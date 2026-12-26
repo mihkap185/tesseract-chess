@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500&family=Newsreader:ital,opsz,wght@1,6..72,400&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/site.css?v=32" />
+  <link rel="stylesheet" href="/css/site.css?v=33" />
 </head>
 <body>
   <header class="nav">
@@ -69,6 +69,7 @@
             <div class="board-box">
               <div class="board" id="board" role="grid" aria-label="Chessboard"></div>
               <svg class="shapes" id="shapes" viewBox="0 0 8 8" aria-hidden="true"></svg>
+              <p class="say" id="say" aria-hidden="true" hidden></p>
             </div>
             <div class="clock" id="clock-bottom" hidden><span></span><b>0:00</b></div>
           </div>
@@ -112,12 +113,20 @@
               <div class="seg" id="opp" role="group" aria-labelledby="opp-label">
                 <button type="button" data-opp="engine">Tesseract</button>
                 <button type="button" data-opp="clone" title="A bot that plays like Mihir Kapoor, who made this site">Mihir</button>
-                <button type="button" data-opp="human" title="Two players taking turns on this device">Friend</button>
+                <button type="button" data-opp="human" title="Play a friend, online or on this device">Friend</button>
               </div>
               <a class="opp-more" id="opp-more" href="#engine">How Tesseract works ↓</a>
             </div>
 
             <p class="pane-note" id="clone-note" hidden>A bot that plays like Mihir, rated around 1750 on <a href="https://lichess.org/@/Mihkap" target="_blank" rel="noopener">Lichess</a>.</p>
+
+            <div class="field" id="friend-field" hidden>
+              <span class="label" id="friend-label">Where</span>
+              <div class="seg two" id="friend" role="group" aria-labelledby="friend-label">
+                <button type="button" data-friend="online">Online</button>
+                <button type="button" data-friend="here">This device</button>
+              </div>
+            </div>
 
             <div class="field" id="level-field">
               <div class="field-head"><span class="label" id="lvl-label">Level</span><output id="lvl-out" for="levels"></output></div>
@@ -138,13 +147,28 @@
               <div class="tcs" id="tc" role="group" aria-labelledby="tc-label"></div>
             </div>
 
-            <div class="actions">
+            <div class="net" id="net-wait" hidden>
+              <span class="label">Send this to your friend</span>
+              <div class="net-row"><input class="fen" id="net-link" readonly aria-label="Link to the game" /><button type="button" class="pill pill-light pill-sm" id="net-copy">Copy link</button></div>
+              <p class="net-code">or the code <b id="net-code"></b></p>
+              <p class="pane-note">The game starts when they join. Whoever opens the link first gets the other seat.</p>
+            </div>
+            <p class="net-note" id="net-note" aria-live="polite" hidden></p>
+            <div class="net-offer" id="net-offer" hidden><span></span><button type="button" class="pill pill-light pill-sm" id="offer-yes">Accept</button><button type="button" class="pill pill-outline pill-sm" id="offer-no">Decline</button></div>
+
+            <div class="actions" id="play-actions">
+              <button type="button" class="pill pill-light" id="rematch" hidden>Rematch</button>
               <button type="button" class="pill pill-light" id="new">New game</button>
               <button type="button" class="pill pill-outline" id="undo">Take back</button>
             </div>
-            <div class="quick four">
+            <form class="field" id="net-join" hidden>
+              <label class="label" for="join-code">Have a code?</label>
+              <div class="net-row"><input class="fen" id="join-code" placeholder="Code or link" autocomplete="off" autocapitalize="none" spellcheck="false" /><button type="submit" class="pill pill-outline pill-sm">Join</button></div>
+            </form>
+            <div class="quick four" id="play-quick">
               <button type="button" id="flip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v14M3 14l4 4 4-4M17 20V6M13 10l4-4 4 4"/></svg>Flip board</button>
               <button type="button" id="resign" class="danger"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>Resign</button>
+              <button type="button" id="draw" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9h14M5 15h14"/></svg>Offer draw</button>
               <button type="button" class="eval-toggle" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="18"/><path d="M9 13h6" /></svg>Eval bar</button>
               <button type="button" id="ideas-toggle" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg>Ideas</button>
             </div>
@@ -238,6 +262,14 @@
 
           <div class="status" id="status" aria-live="polite"><span class="live"></span><span id="status-text">Loading engine…</span></div>
           <p class="opening" id="opening"></p>
+
+          <section class="chat" id="chat" data-pane="play" aria-label="Chat" hidden>
+            <div class="field-head"><span class="label">Chat</span><button type="button" class="ideas-off" id="chat-mute" aria-pressed="false">Mute friend</button></div>
+            <ol class="chat-list" id="chat-list" aria-live="polite"></ol>
+            <div class="chat-quick" id="chat-quick" role="group" aria-label="Quick messages"></div>
+            <form class="net-row" id="chat-form"><input class="fen" id="chat-text" maxlength="200" placeholder="Message" aria-label="Message" autocomplete="off" /><button type="submit" class="pill pill-outline pill-sm">Send</button></form>
+            <p class="pane-note">Messages go through the game server and are not saved. Bad words and links are removed.</p>
+          </section>
 
           <div class="review" id="review" hidden>
             <div class="review-head"><span class="label">Game review</span><span class="review-prog" id="review-prog"></span></div>
@@ -418,7 +450,7 @@
   </footer>
 
   <script src="/engine/tesseract.js"></script>
-  <script type="module" src="/js/app.js?v=38"></script>
+  <script type="module" src="/js/app.js?v=39"></script>
   <script type="module" src="/js/pictures.js?v=2"></script>
 </body>
 </html>
