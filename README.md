@@ -34,7 +34,20 @@ Build it yourself with `make -C web/clone/native`.
 
 ## Strength
 
-Estimated about **3200** on CCRL-style lists (not yet externally tested). 1 thread, 10s+0.1s, 200 games each:
+Estimated about **3400** on the CCRL Blitz scale (our own testing, not an official rating). Tesseract 1.1 scored
+131 wins, 112 draws and 57 losses in 300 games, which works out to about 3470 (95% range 3440 to 3505). We say 3400 to
+stay on the safe side: the games were faster than CCRL's (20s+0.2s) and played on an Apple chip. 1 thread, 128 MB hash,
+60 games each:
+
+| Opponent | CCRL Blitz (Dec 25, 2026) | Score |
+|---|---|---|
+| Black Marlin 5.0 | 3283 | 74.2% (+34 =21 -5) |
+| Lynx 1.10.0 | 3292 | 74.2% (+36 =17 -7) |
+| Avalanche 2.1.0 | 3391 | 61.7% (+23 =28 -9) |
+| Velvet 5.1.0 | 3436 | 55.8% (+23 =21 -16) |
+| Leorik 3.2 | 3489 | 45.8% (+15 =25 -20) |
+
+Stockfish at limited strength gives a lower estimate, a bit above 3200. Version 1.0, 1 thread, 10s+0.1s, 200 games each:
 
 | Opponent | Score | Elo diff |
 |---|---|---|
