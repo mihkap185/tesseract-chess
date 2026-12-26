@@ -2290,6 +2290,7 @@ function renderNet() {
   $('draw').lastChild.textContent = room.draw === game.user ? 'Draw offered' : 'Offer draw';
   document.querySelector('[data-pane="play"] .eval-toggle').hidden = live;
   $('ideas-toggle').hidden = live;
+  els.evalbar.hidden = !evalShown(); // goes away when an online game starts, comes back when it ends
   for (const id of ['to-analysis', 'to-review', 'analyze']) $(id).hidden = live;
   const again = document.querySelector('.over [data-a="again"]');
   if (again && on) { again.textContent = $('rematch').textContent; again.disabled = $('rematch').disabled; }
