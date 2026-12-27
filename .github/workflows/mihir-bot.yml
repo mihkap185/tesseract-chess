@@ -68,15 +68,17 @@ jobs:
     needs: [linux, windows, macos]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: {path: dist, merge-multiple: true}
+      - run: cp web/clone/LICENSE dist/LICENSE-GPL-3.0.txt # the GPL has to come with the programs
       - uses: softprops/action-gh-release@v2
         with:
           name: Mihir bot 1.0.1
           make_latest: false
           body: |
             A UCI chess engine that plays like Mihir: it guesses his moves, mistakes included. The same bot as on https://tesseract-chess.pages.dev, for chess apps like Cute Chess, Arena or En Croissant.
-            Built on Maia-2 and Maia4All (University of Toronto, CSSLab); GPL-3.0. Source: web/clone.
+            Built on Maia-2 and Maia4All (University of Toronto, CSSLab); GPL-3.0 (LICENSE-GPL-3.0.txt). Source: web/clone.
 
             Changed since 1.0: an impossible position (such as a missing king) is ignored instead of crashing the bot. It plays the same moves as 1.0.
           files: dist/*

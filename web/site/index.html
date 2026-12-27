@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" href="/img/apple-touch-icon.png" />
   <link rel="manifest" href="/site.webmanifest" />
   <meta property="og:title" content="Tesseract – a chess engine you can play in your browser" />
-  <meta property="og:description" content="Open-source chess engine, about 3400 strength (our own testing), ten levels, runs entirely in your browser." />
+  <meta property="og:description" content="Open-source chess engine, about 3400 strength (our own testing), ten levels, the engine runs in your browser." />
   <meta property="og:type" content="website" />
   <meta property="og:image" content="https://tesseract-chess.pages.dev/img/og.png" />
   <meta property="og:image:width" content="1200" />
@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500&family=Newsreader:ital,opsz,wght@1,6..72,400&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/site.css?v=34" />
+  <link rel="stylesheet" href="/css/site.css?v=35" />
 </head>
 <body>
   <header class="nav">
@@ -78,7 +78,7 @@
         <div class="panel">
           <div class="intro">
             <h1>Play Tesseract.</h1>
-            <p class="lede">An open-source chess engine, about 3400 at full strength (our own testing), running entirely in your browser. Play it, review your games, analyze, or solve puzzles.</p>
+            <p class="lede">An open-source chess engine, about 3400 at full strength (our own testing). The engine runs in your browser; online friend games use a small game server. Play it, review your games, analyze, or solve puzzles.</p>
           </div>
 
           <div class="seg modes four" id="modes" role="tablist" aria-label="Mode">
@@ -268,7 +268,7 @@
             <ol class="chat-list" id="chat-list" aria-live="polite"></ol>
             <div class="chat-quick" id="chat-quick" role="group" aria-label="Quick messages"></div>
             <form class="net-row" id="chat-form"><input class="fen" id="chat-text" maxlength="200" placeholder="Message" aria-label="Message" autocomplete="off" /><button type="submit" class="pill pill-outline pill-sm">Send</button></form>
-            <p class="pane-note">Messages go through the game server and are not saved. Bad words and links are removed.</p>
+            <p class="pane-note">Messages go through the game server and are not saved. Bad words and links are filtered. Don't share personal details. <a href="/privacy" target="_blank" rel="noopener">Privacy</a></p>
           </section>
 
           <div class="review" id="review" hidden>
@@ -433,16 +433,17 @@
       <div class="top">
         <div>
           <p class="big">Made by Mihir Kapoor.</p>
-          <p class="sub">Tesseract is open source under the MIT license. See more of my work on <a href="https://mihirkapoor.pages.dev" target="_blank" rel="noopener">my portfolio</a>.</p>
+          <p class="sub">The Tesseract engine is open source under the MIT license; this website is GPL-3.0. See more of my work on <a href="https://mihirkapoor.pages.dev" target="_blank" rel="noopener">my portfolio</a>.</p>
         </div>
         <ul>
           <li><a href="https://mihirkapoor.pages.dev" target="_blank" rel="noopener">Portfolio</a></li>
           <li><a href="https://github.com/mihkap185/tesseract-chess" target="_blank" rel="noopener">GitHub</a></li>
           <li><a href="https://lichess.org/@/Mihkap" target="_blank" rel="noopener">Lichess</a></li>
           <li><a href="#play">Play</a></li>
+          <li><a href="/privacy">Privacy</a></li>
         </ul>
       </div>
-      <p class="credits">Piece sets: cburnett by Colin M.L. Burnett and merida by Armando Hernandez Marroquin (<a href="https://www.gnu.org/licenses/gpl-2.0.txt" target="_blank" rel="noopener">GPLv2+</a>), chessnut by Alexis Luengas (<a href="https://www.apache.org/licenses/LICENSE-2.0" target="_blank" rel="noopener">Apache 2.0</a>), spatial, celtic and fantasy by Maurizio Monge (MIT), pixel by RhosGFX (<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0</a>); taken from the <a href="https://github.com/lichess-org/lila" target="_blank" rel="noopener">Lichess</a> repository. Opening names: the <a href="https://github.com/lichess-org/chess-openings" target="_blank" rel="noopener">Lichess opening list</a> (CC0). Puzzles: made from Tesseract's own games. The Mihir bot is built on <a href="https://github.com/CSSLab/maia2" target="_blank" rel="noopener">Maia-2</a> and <a href="https://github.com/CSSLab/maia4all" target="_blank" rel="noopener">Maia4All</a> by the University of Toronto's CSSLab. Engine: MIT. Website, including the Mihir bot: <a href="/clone/LICENSE" target="_blank" rel="noopener">GPL-3.0</a>.</p>
+      <p class="credits">Piece sets: cburnett by Colin M.L. Burnett and merida by Armando Hernandez Marroquin (<a href="https://www.gnu.org/licenses/gpl-2.0.txt" target="_blank" rel="noopener">GPLv2+</a>), chessnut by Alexis Luengas (<a href="/pieces/LICENSE-APACHE-chessnut.txt" target="_blank" rel="noopener">Apache 2.0</a>), spatial, celtic and fantasy by Maurizio Monge (<a href="/pieces/LICENSE-MIT-monge.txt" target="_blank" rel="noopener">MIT</a>), pixel by RhosGFX (<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0</a>); taken from the <a href="https://github.com/lichess-org/lila" target="_blank" rel="noopener">Lichess</a> repository. Opening names: the <a href="https://github.com/lichess-org/chess-openings" target="_blank" rel="noopener">Lichess opening list</a> (CC0). Puzzles: made from Tesseract's own games. The Mihir bot is built on <a href="https://github.com/CSSLab/maia2" target="_blank" rel="noopener">Maia-2</a> and <a href="https://github.com/CSSLab/maia4all" target="_blank" rel="noopener">Maia4All</a> by the University of Toronto's CSSLab. Engine: MIT. Website, including the Mihir bot: <a href="/clone/LICENSE" target="_blank" rel="noopener">GPL-3.0</a>.</p>
     </div>
     <div class="bottom">
       <div class="wrap"><span>© 2026 Mihir Kapoor</span><span>AI-built: written with Claude</span></div>

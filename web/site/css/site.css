@@ -267,6 +267,7 @@ a:hover > .circle-arrow { background: var(--accent); box-shadow: none; }
 .credits a { color: #8d95a3; }
 @media (max-width: 900px) {
   .footer .top { grid-template-columns: 1fr; padding: 56px 0; }
+  .footer ul { flex-wrap: wrap; gap: 12px 24px; }
 }
 
 /* scroll reveal */
