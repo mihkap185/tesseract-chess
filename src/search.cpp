@@ -39,29 +39,51 @@ int64_t elapsed_ms() { return std::chrono::duration_cast<std::chrono::millisecon
 
 // ---- Tunable parameters ----
 struct Params {
-    int rfpMargin = 64, rfpDepth = 6;
-    int razorMargin = 286;
-    int nmpBase = 6, nmpDiv = 3, nmpEvalDiv = 203;
-    int lmpBase = 3;
-    int futBase = 97, futMul = 135, futDepth = 7;
+    int rfpMargin = 63, rfpDepth = 6;
+    int razorMargin = 300;
+    int nmpBase = 6, nmpDiv = 4, nmpEvalDiv = 185;
+    int lmpBase = 4;
+    int futBase = 93, futMul = 128, futDepth = 8;
     int seeQuiet = 61, seeNoisy = 18;
-    int histPrune = 3544;
+    int histPrune = 3936;
     int seDepth = 6;
-    int qsFutility = 167;
-    int histBonusMul = 243, histBonusMax = 2685;
-    int aspDelta = 14;
-    int lmrQBase = 68, lmrQDiv = 293, lmrNBase = 12, lmrNDiv = 328;
-    int softPct = 75, hardMul = 299;
-    int npCorrW = 66;   // weight of non-pawn correction (x/128 each); 0 disables
+    int qsFutility = 169;
+    int histBonusMul = 239, histBonusMax = 2720;
+    int aspDelta = 12;
+    int lmrQBase = 67, lmrQDiv = 295, lmrNBase = 12, lmrNDiv = 292;
+    int softPct = 86, hardMul = 321;
+    int npCorrW = 65;   // weight of non-pawn correction (x/128 each); 0 disables
     int tmScore = 8;    // more time when the score is falling (per mille per cp)
-    int pawnHistW = 64;  // weight of the pawn-structure history (x/128)
-    int priorBonus = 100; // reward for the opponent's quiet move after a fail low (x/128 of the usual bonus)
+    int pawnHistW = 63;  // weight of the pawn-structure history (x/128)
+    int priorBonus = 109; // reward for the opponent's quiet move after a fail low (x/128 of the usual bonus)
+    // 1.2 ideas, 0 = off (threatOrd, threatHist and seTriple won their tests; the rest did not)
+    int hind = 0;        // adjust depth when the parent's reduction looks wrong in hindsight
+    int alphaRed = 0;    // reduce the remaining moves by this much once one has raised alpha
+    int softFail = 0;    // pull fail-high scores toward beta
+    int qsSoft = 0;      // the same in quiescence search
+    int corrLmr = 0;     // reduce less where the eval needed a big correction
+    int postLmr = 0;     // continuation history from the re-search after a reduction (x/128)
+    int noisyPv = 0;     // also reduce late captures at ttPv nodes
+    int oppWorse = 0;    // smaller reverse futility margin when the opponent's eval is dropping
+    int checkOrd = 0;    // order safe quiet checks earlier
+    int threatOrd = 4144;   // order moves out of (into) attacks by weaker pieces earlier (later)
+    int threatHist = 1;  // split quiet history by whether from/to squares are attacked
+    int seTriple = 68;    // triple extension margin
+    int r50 = 0;         // shrink the eval as the 50-move counter grows
+    int rfpTtPv = 0;     // no reverse futility at ttPv nodes
+    // constants of the search, exposed for tuning
+    int seMul = 2, seDouble = 15, malusPct = 100;
+    int lmrPv = 1018, lmrTtPv = 1270, lmrCut = 1201, lmrTtCap = 931, lmrCheck = 934, lmrSpecial = 1102, lmrCutoffs = 907;
+    int lmrHistQ = 8592, lmrHistN = 5776, pcMargin = 210, pcImp = 49, nmpStatic = 186, qsSee = 77, deeper = 34;
 } P;
 
 #define TUNE_LIST(X) X(rfpMargin) X(rfpDepth) X(razorMargin) X(nmpBase) X(nmpDiv) X(nmpEvalDiv) X(lmpBase) \
     X(futBase) X(futMul) X(futDepth) X(seeQuiet) X(seeNoisy) X(histPrune) X(seDepth) X(qsFutility) \
     X(histBonusMul) X(histBonusMax) X(aspDelta) X(lmrQBase) X(lmrQDiv) X(lmrNBase) X(lmrNDiv) X(softPct) X(hardMul) X(npCorrW) \
-    X(tmScore) X(pawnHistW) X(priorBonus)
+    X(tmScore) X(pawnHistW) X(priorBonus) \
+    X(hind) X(alphaRed) X(softFail) X(qsSoft) X(corrLmr) X(postLmr) X(noisyPv) X(oppWorse) X(checkOrd) X(threatOrd) \
+    X(threatHist) X(seTriple) X(r50) X(rfpTtPv) X(seMul) X(seDouble) X(malusPct) X(lmrPv) X(lmrTtPv) X(lmrCut) X(lmrTtCap) \
+    X(lmrCheck) X(lmrSpecial) X(lmrCutoffs) X(lmrHistQ) X(lmrHistN) X(pcMargin) X(pcImp) X(nmpStatic) X(qsSee) X(deeper)
 
 void init_reductions() {
     for (int q = 0; q < 2; q++)
@@ -76,6 +98,23 @@ int history_bonus(int depth) { return std::min(P.histBonusMul * depth - 250, P.h
 void update_entry(int16_t& e, int bonus) {
     bonus = std::clamp(bonus, -16384, 16384);
     e += bonus - e * std::abs(bonus) / 16384;
+}
+
+// All squares attacked by one side
+Bitboard attack_map(const Position& pos, Color c) {
+    const Bitboard occ = pos.pieces(), pawns = pos.pieces(c, PAWN);
+    Bitboard a = (c == WHITE ? pawn_attacks_bb<WHITE>(pawns) : pawn_attacks_bb<BLACK>(pawns)) | KingAttacks[pos.king_sq(c)];
+    for (Bitboard b = pos.pieces(c, KNIGHT); b;) a |= KnightAttacks[pop_lsb(b)];
+    for (Bitboard b = pos.pieces(c, BISHOP, QUEEN); b;) a |= bishop_attacks(pop_lsb(b), occ);
+    for (Bitboard b = pos.pieces(c, ROOK, QUEEN); b;) a |= rook_attacks(pop_lsb(b), occ);
+    return a;
+}
+
+// Quiet history slot: from/to, plus whether each is attacked by the other side (threatHist)
+int hist_index(const Stack* ss, Move m) {
+    int i = m.from() | (m.to() << 6);
+    if (P.threatHist) i |= int(ss->threats >> m.from() & 1) << 12 | int(ss->threats >> m.to() & 1) << 13;
+    return i;
 }
 
 // ---------------- Move picker ----------------
@@ -121,11 +160,45 @@ struct MovePicker {
     int quiet_score(Move m) const {
         Piece pc = pos.moved_piece(m);
         Square to = m.to();
-        int s = th.mainHist[pos.side_to_move()][m.from() | (to << 6)];
+        int s = th.mainHist[pos.side_to_move()][hist_index(ss, m)];
         if ((ss - 1)->contHist) s += (*(ss - 1)->contHist)[pc][to];
         if ((ss - 2)->contHist) s += (*(ss - 2)->contHist)[pc][to];
         if ((ss - 4)->contHist) s += (*(ss - 4)->contHist)[pc][to] / 2;
         if (P.pawnHistW) s += th.pawnHist[pos.pawn_key() & 511][pc][to] * P.pawnHistW / 128;
+        return s;
+    }
+    // squares where a quiet move is safe or useful, worked out once per node
+    Bitboard checkSq[7] = {}, weaker[7] = {};
+    void prepare_quiets() {
+        const Color us = pos.side_to_move(), them = ~us;
+        const Bitboard occ = pos.pieces();
+        if (P.checkOrd) {
+            const Square k = pos.king_sq(them);
+            checkSq[PAWN] = PawnAttacks[them][k];
+            checkSq[KNIGHT] = KnightAttacks[k];
+            checkSq[BISHOP] = bishop_attacks(k, occ);
+            checkSq[ROOK] = rook_attacks(k, occ);
+            checkSq[QUEEN] = checkSq[BISHOP] | checkSq[ROOK];
+        }
+        if (P.threatOrd) {
+            const Bitboard pawns = pos.pieces(them, PAWN);
+            Bitboard a = them == WHITE ? pawn_attacks_bb<WHITE>(pawns) : pawn_attacks_bb<BLACK>(pawns);
+            weaker[KNIGHT] = weaker[BISHOP] = a;
+            for (Bitboard b = pos.pieces(them, KNIGHT); b;) a |= KnightAttacks[pop_lsb(b)];
+            for (Bitboard b = pos.pieces(them, BISHOP); b;) a |= bishop_attacks(pop_lsb(b), occ);
+            weaker[ROOK] = a;
+            for (Bitboard b = pos.pieces(them, ROOK); b;) a |= rook_attacks(pop_lsb(b), occ);
+            weaker[QUEEN] = a;
+        }
+    }
+    int quiet_extra(Move m) const {
+        const PieceType pt = type_of(pos.moved_piece(m));
+        int s = 0;
+        if (P.checkOrd && (checkSq[pt] & sq_bb(m.to())) && pos.see_ge(m, -75)) s += P.checkOrd;
+        if (P.threatOrd && weaker[pt]) {
+            const int w = pt == QUEEN ? 3 : pt == ROOK ? 2 : 1;
+            s += P.threatOrd * w * (int(weaker[pt] >> m.from() & 1) - int(weaker[pt] >> m.to() & 1));
+        }
         return s;
     }
     Move pick_best() {
@@ -178,7 +251,9 @@ struct MovePicker {
                 if (!skipQuiets) {
                     MoveList l;
                     pos.generate(l, GEN_QUIET);
-                    for (Move m : l) if (!is_special(m)) { moves[end] = m; scores[end] = quiet_score(m); end++; }
+                    const bool extra = P.checkOrd || P.threatOrd;
+                    if (extra) prepare_quiets();
+                    for (Move m : l) if (!is_special(m)) { moves[end] = m; scores[end] = quiet_score(m) + (extra ? quiet_extra(m) : 0); end++; }
                 }
                 stage++;
                 break;
@@ -254,6 +329,7 @@ int SearchThread::eval_corrected(int raw) const {
         int np = npCorr[c][WHITE][pos.non_pawn_key(WHITE) & 16383] + npCorr[c][BLACK][pos.non_pawn_key(BLACK) & 16383];
         corr += np * P.npCorrW / 128;
     }
+    if (P.r50) raw = raw * (200 - std::min(pos.rule50(), 100)) / 200;
     int v = raw + corr / 256;
     if (Search::evalNoise) {
         // deterministic per position (so TT and re-searches agree), different per game seed
@@ -283,6 +359,7 @@ int SearchThread::qsearch(Stack* ss, int alpha, int beta, bool pvNode) {
     }
 
     int bestScore, rawEval = VALUE_NONE, futilityBase;
+    if (P.threatHist && inCheck) ss->threats = attack_map(pos, ~pos.side_to_move());
     if (inCheck) {
         bestScore = -VALUE_INF;
         futilityBase = -VALUE_INF;
@@ -294,6 +371,7 @@ int SearchThread::qsearch(Stack* ss, int alpha, int beta, bool pvNode) {
             (tte->bound() == BOUND_EXACT || (tte->bound() == BOUND_LOWER && ttScore > bestScore) || (tte->bound() == BOUND_UPPER && ttScore < bestScore)))
             bestScore = ttScore;
         if (bestScore >= beta) {
+            if (P.qsSoft && std::abs(bestScore) < VALUE_TB_WIN) bestScore = (bestScore + beta) / 2;
             if (!found) tt->store(tte, pos.key(), score_to_tt(bestScore, ss->ply), rawEval, BOUND_LOWER, -1, Move::none(), false);
             return bestScore;
         }
@@ -315,7 +393,7 @@ int SearchThread::qsearch(Stack* ss, int alpha, int beta, bool pvNode) {
                 if (fv <= alpha) { bestScore = std::max(bestScore, fv); continue; }
                 if (futilityBase <= alpha && !pos.see_ge(m, 1)) { bestScore = std::max(bestScore, futilityBase); continue; }
             }
-            if (!pos.see_ge(m, -80)) continue;
+            if (!pos.see_ge(m, -P.qsSee)) continue;
             if (inCheck && moveCount > 2 && m.is_quiet()) break;  // evasions: only try a couple of quiet evasions once we have a score
         }
         ss->move = m;
@@ -341,6 +419,7 @@ int SearchThread::qsearch(Stack* ss, int alpha, int beta, bool pvNode) {
         }
     }
     if (inCheck && moveCount == 0) return mated_in(ss->ply);
+    if (P.qsSoft && bestScore >= beta && std::abs(bestScore) < VALUE_TB_WIN) bestScore = (bestScore + beta) / 2;
     Bound b = bestScore >= beta ? BOUND_LOWER : (pvNode && bestScore > oldAlpha ? BOUND_EXACT : BOUND_UPPER);
     tt->store(tte, pos.key(), score_to_tt(bestScore, ss->ply), rawEval, b, 0, bestMove, ttPv);
     return bestScore;
@@ -369,6 +448,7 @@ int SearchThread::search(Stack* ss, int alpha, int beta, int depth, bool cutNode
     (ss + 1)->cutoffCnt = 0;
     const Move excluded = ss->excluded;
     ss->doubleExt = (ss - 1)->doubleExt;
+    if (P.threatHist && !excluded) ss->threats = attack_map(pos, ~us);
 
     // ---- TT probe ----
     bool found = false;
@@ -385,7 +465,7 @@ int SearchThread::search(Stack* ss, int alpha, int beta, int depth, bool cutNode
         if ((b == BOUND_LOWER && ttScore >= beta) || (b == BOUND_UPPER && ttScore <= alpha) || b == BOUND_EXACT) {
             // reward a quiet TT move that cuts
             if (ttMove && ttMove.is_quiet() && ttScore >= beta && pos.is_pseudo_legal(ttMove))
-                update_entry(mainHist[us][ttMove.from() | (ttMove.to() << 6)], history_bonus(depth));
+                update_entry(mainHist[us][hist_index(ss, ttMove)], history_bonus(depth));
             return ttScore;
         }
     }
@@ -395,11 +475,13 @@ int SearchThread::search(Stack* ss, int alpha, int beta, int depth, bool cutNode
     bool improving = false;
     if (inCheck) {
         ss->staticEval = eval = VALUE_NONE;
+        ss->corrAbs = 0;
     } else if (excluded) {
         eval = ss->staticEval;
     } else {
         rawEval = found && tte->eval != VALUE_NONE ? tte->eval : Eval::evaluate(pos);
         ss->staticEval = eval = eval_corrected(rawEval);
+        ss->corrAbs = std::abs(eval - rawEval);
         if (!found) tt->store(tte, pos.key(), VALUE_NONE, rawEval, BOUND_NONE, -1, Move::none(), ss->ttPv);
         // use TT score as a better eval when bound allows
         if (found && ttScore != VALUE_NONE &&
@@ -413,13 +495,22 @@ int SearchThread::search(Stack* ss, int alpha, int beta, int depth, bool cutNode
         Move pm = (ss - 1)->move;
         if (pm && pm != Move::null() && pm.is_quiet() && (ss - 1)->staticEval != VALUE_NONE && !(ss - 1)->inCheck) {
             int bonus = std::clamp(-10 * ((ss - 1)->staticEval + ss->staticEval), -1500, 1500);
-            update_entry(mainHist[~us][pm.from() | (pm.to() << 6)], bonus);
+            update_entry(mainHist[~us][hist_index(ss - 1, pm)], bonus);
+        }
+    }
+
+    bool oppWorsening = false;
+    if (!inCheck && !rootNode && (ss - 1)->staticEval != VALUE_NONE) {
+        oppWorsening = ss->staticEval > -(ss - 1)->staticEval;
+        if (P.hind && !excluded) {
+            if ((ss - 1)->reduction >= 3 && !oppWorsening) depth++;
+            else if ((ss - 1)->reduction >= 2 && depth >= 2 && ss->staticEval + (ss - 1)->staticEval > 170) depth--;
         }
     }
 
     if (!pvNode && !inCheck && !excluded) {
         // Reverse futility pruning
-        if (depth <= P.rfpDepth && eval - P.rfpMargin * (depth - improving) >= beta && eval < VALUE_TB_WIN)
+        if (depth <= P.rfpDepth && !(P.rfpTtPv && ss->ttPv) && eval - P.rfpMargin * (depth - improving) + P.oppWorse * oppWorsening >= beta && eval < VALUE_TB_WIN)
             return (eval + beta) / 2;
         // Razoring
         if (depth <= 3 && eval + P.razorMargin * depth < alpha) {
@@ -427,7 +518,7 @@ int SearchThread::search(Stack* ss, int alpha, int beta, int depth, bool cutNode
             if (v <= alpha) return v;
         }
         // Null move pruning
-        if (cutNode && (ss - 1)->move != Move::null() && eval >= beta && ss->staticEval >= beta - 20 * depth + 180 &&
+        if (cutNode && (ss - 1)->move != Move::null() && eval >= beta && ss->staticEval >= beta - 20 * depth + P.nmpStatic &&
             pos.has_non_pawns(us) && beta > -VALUE_TB_WIN) {
             int R = P.nmpBase + depth / P.nmpDiv + std::min((eval - beta) / P.nmpEvalDiv, 3);
             ss->move = Move::null();
@@ -443,7 +534,7 @@ int SearchThread::search(Stack* ss, int alpha, int beta, int depth, bool cutNode
             }
         }
         // ProbCut
-        int pcBeta = beta + 200 - 50 * improving;
+        int pcBeta = beta + P.pcMargin - P.pcImp * improving;
         if (depth >= 5 && std::abs(beta) < VALUE_TB_WIN &&
             !(found && tte->d() >= depth - 3 && ttScore != VALUE_NONE && ttScore < pcBeta)) {
             MovePicker mp(pos, *this, ss, ttCapture ? ttMove : Move::none(), true);
@@ -483,7 +574,7 @@ int SearchThread::search(Stack* ss, int alpha, int beta, int depth, bool cutNode
         moveCount++;
         const bool quiet = m.is_quiet();
         const Piece pc = pos.moved_piece(m);
-        int hist = quiet ? mainHist[us][m.from() | (m.to() << 6)] +
+        int hist = quiet ? mainHist[us][hist_index(ss, m)] +
                                ((ss - 1)->contHist ? (*(ss - 1)->contHist)[pc][m.to()] : 0) +
                                ((ss - 2)->contHist ? (*(ss - 2)->contHist)[pc][m.to()] : 0) +
                                (P.pawnHistW ? pawnHist[pos.pawn_key() & 511][pc][m.to()] * P.pawnHistW / 128 : 0)
@@ -511,7 +602,7 @@ int SearchThread::search(Stack* ss, int alpha, int beta, int depth, bool cutNode
         int ext = 0;
         if (!rootNode && m == ttMove && !excluded && depth >= P.seDepth && found && (tte->bound() & BOUND_LOWER) &&
             tte->d() >= depth - 3 && std::abs(ttScore) < VALUE_TB_WIN && ss->ply < 2 * rootDepth) {
-            int sBeta = ttScore - depth * 2;
+            int sBeta = ttScore - depth * P.seMul;
             int sDepth = (depth - 1) / 2;
             ss->excluded = m;
             int v = search(ss, sBeta - 1, sBeta, sDepth, cutNode, false);
@@ -519,7 +610,10 @@ int SearchThread::search(Stack* ss, int alpha, int beta, int depth, bool cutNode
             if (stopPtr->load(std::memory_order_relaxed)) return 0;
             if (v < sBeta) {
                 ext = 1;
-                if (!pvNode && v < sBeta - 16 && ss->doubleExt <= 6) { ext = 2; ss->doubleExt++; }
+                if (!pvNode && v < sBeta - P.seDouble && ss->doubleExt <= 6) {
+                    ext = 2; ss->doubleExt++;
+                    if (P.seTriple && m.is_quiet() && v < sBeta - P.seTriple) ext = 3;
+                }
             } else if (sBeta >= beta) {
                 return sBeta;  // multi-cut
             } else if (ttScore >= beta) {
@@ -540,23 +634,29 @@ int SearchThread::search(Stack* ss, int alpha, int beta, int depth, bool cutNode
         int score = -VALUE_INF;
 
         // ---- Late move reductions ----
-        if (depth >= 2 && moveCount > 1 + rootNode && (quiet || !ss->ttPv)) {
-            r += 1024 * !pvNode - 1024 * ss->ttPv;
-            r += 1024 * cutNode;
-            r += 1024 * ttCapture;
-            r -= 1024 * givesCheck;
-            r -= hist * 1024 / (quiet ? 8192 : 6000);
-            if (m == mp.killer1 || m == mp.killer2 || m == mp.counter) r -= 1024;
-            if ((ss + 1)->cutoffCnt > 3) r += 1024;
+        if (depth >= 2 && moveCount > 1 + rootNode && (quiet || !ss->ttPv || P.noisyPv)) {
+            r += P.lmrPv * !pvNode - P.lmrTtPv * ss->ttPv;
+            r += P.lmrCut * cutNode;
+            r += P.lmrTtCap * ttCapture;
+            r -= P.lmrCheck * givesCheck;
+            r -= ss->corrAbs * P.corrLmr;
+            r -= hist * 1024 / (quiet ? P.lmrHistQ : P.lmrHistN);
+            if (m == mp.killer1 || m == mp.killer2 || m == mp.counter) r -= P.lmrSpecial;
+            if ((ss + 1)->cutoffCnt > 3) r += P.lmrCutoffs;
             int d = std::clamp(newDepth - r / 1024, 1, newDepth + 1);
             ss->reduction = newDepth - d;
             score = -search(ss + 1, -alpha - 1, -alpha, d, true, false);
             ss->reduction = 0;
             if (score > alpha && d < newDepth) {
-                bool deeper = score > bestScore + 40 + 2 * newDepth;
+                bool deeper = score > bestScore + P.deeper + 2 * newDepth;
                 bool shallower = score < bestScore + newDepth;
                 newDepth += deeper - shallower;
                 score = -search(ss + 1, -alpha - 1, -alpha, newDepth, !cutNode, false);
+                if (P.postLmr && quiet && !stopPtr->load(std::memory_order_relaxed) && (score <= alpha || score >= beta)) {
+                    const int b = history_bonus(newDepth) * P.postLmr / (score >= beta ? 128 : -128);
+                    for (int i : {1, 2, 4})
+                        if ((ss - i)->contHist && (ss - i)->move != Move::null()) update_entry((*(ss - i)->contHist)[pc][m.to()], i == 4 ? b / 2 : b);
+                }
             }
         } else if (!pvNode || moveCount > 1) {
             score = -search(ss + 1, -alpha - 1, -alpha, newDepth, !cutNode, false);
@@ -579,6 +679,7 @@ int SearchThread::search(Stack* ss, int alpha, int beta, int depth, bool cutNode
                 }
                 if (score >= beta) { ss->cutoffCnt++; break; }
                 alpha = score;
+                if (P.alphaRed && depth > 2 && depth < 14 && std::abs(score) < VALUE_TB_WIN) depth = std::max(depth - P.alphaRed, 1);
             }
         }
         if (m != bestMove) {
@@ -589,9 +690,13 @@ int SearchThread::search(Stack* ss, int alpha, int beta, int depth, bool cutNode
 
     if (moveCount == 0) return excluded ? alpha : inCheck ? mated_in(ss->ply) : 0;
 
+    if (P.softFail && bestScore >= beta && std::abs(bestScore) < VALUE_TB_WIN && std::abs(beta) < VALUE_TB_WIN)
+        bestScore = (bestScore * depth + beta) / (depth + 1);
+
     // ---- History updates ----
     if (bestScore >= beta) {
         int bonus = history_bonus(depth);
+        const int malus = bonus * P.malusPct / 100;
         auto capVictim = [&](Move mv) {
             return mv.is_ep() ? PAWN : (pos.piece_on(mv.to()) == NO_PIECE ? PieceType(0) : type_of(pos.piece_on(mv.to())));
         };
@@ -603,14 +708,14 @@ int SearchThread::search(Stack* ss, int alpha, int beta, int depth, bool cutNode
             if (ss->killers[0] != bestMove) { ss->killers[1] = ss->killers[0]; ss->killers[0] = bestMove; }
             Move prev = (ss - 1)->move;
             if (prev && prev != Move::null()) counterMoves[(ss - 1)->piece][prev.to()] = bestMove;
-            update_entry(mainHist[us][bestMove.from() | (bestMove.to() << 6)], bonus);
+            update_entry(mainHist[us][hist_index(ss, bestMove)], bonus);
             updateCont(pos.moved_piece(bestMove), bestMove.to(), bonus);
             auto& ph = pawnHist[pos.pawn_key() & 511];
             if (P.pawnHistW) update_entry(ph[pos.moved_piece(bestMove)][bestMove.to()], bonus);
             for (int i = 0; i < nq; i++) {
-                update_entry(mainHist[us][quietsTried[i].from() | (quietsTried[i].to() << 6)], -bonus);
-                updateCont(pos.moved_piece(quietsTried[i]), quietsTried[i].to(), -bonus);
-                if (P.pawnHistW) update_entry(ph[pos.moved_piece(quietsTried[i])][quietsTried[i].to()], -bonus);
+                update_entry(mainHist[us][hist_index(ss, quietsTried[i])], -malus);
+                updateCont(pos.moved_piece(quietsTried[i]), quietsTried[i].to(), -malus);
+                if (P.pawnHistW) update_entry(ph[pos.moved_piece(quietsTried[i])][quietsTried[i].to()], -malus);
             }
         } else {
             update_entry(captHist[pos.moved_piece(bestMove)][bestMove.to()][capVictim(bestMove)], bonus);
@@ -630,7 +735,7 @@ int SearchThread::search(Stack* ss, int alpha, int beta, int depth, bool cutNode
         Move pm = (ss - 1)->move;
         if (pm && pm != Move::null() && pm.is_quiet() && (ss - 1)->piece != NO_PIECE) {
             int b = history_bonus(depth) * P.priorBonus / 128;
-            update_entry(mainHist[~us][pm.from() | (pm.to() << 6)], b);
+            update_entry(mainHist[~us][hist_index(ss - 1, pm)], b);
             for (int i : {2, 3})
                 if ((ss - i)->contHist && (ss - i)->move != Move::null()) update_entry((*(ss - i)->contHist)[(ss - 1)->piece][pm.to()], b);
         }

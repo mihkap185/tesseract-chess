@@ -36,6 +36,8 @@ struct Stack {
     int cutoffCnt = 0;
     int doubleExt = 0;
     int reduction = 0;
+    int corrAbs = 0;       // size of the eval correction here
+    Bitboard threats = 0;  // squares the opponent attacks (threatHist)
 };
 
 class TranspositionTable;
@@ -55,7 +57,7 @@ struct SearchThread {
     uint64_t rootMoveNodes[4096];  // indexed by from|to<<6
 
     // Histories
-    int16_t mainHist[COLOR_NB][SQ_NB * SQ_NB];
+    int16_t mainHist[COLOR_NB][4 * SQ_NB * SQ_NB];  // [side][from | to << 6 | threat bits]
     int16_t captHist[PIECE_NB][SQ_NB][PT_NB];
     PieceToHistory contHist[2][PIECE_NB][SQ_NB];  // [isCapture][prevPiece][prevTo]
     Move counterMoves[PIECE_NB][SQ_NB];
