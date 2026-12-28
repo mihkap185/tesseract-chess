@@ -13,13 +13,13 @@ comes only from Tesseract's own self-play (no Stockfish or other engines' data o
 
 ## Download
 
-Binaries are on the [Releases](../../releases) page ([Tesseract 1.1](../../releases/tag/v1.1)):
+Binaries are on the [Releases](../../releases) page ([Tesseract 1.2](../../releases/tag/v1.2)):
 
 | File | For |
 |---|---|
 | `*-windows-x64-avx2.exe`, `*-linux-x64-avx2` | Most CPUs since about 2015 (Intel Haswell / AMD Zen or newer). Use this one if it runs. |
 | `*-windows-x64-sse41.exe`, `*-linux-x64-sse41` | Older x86-64 CPUs. |
-| `tesseract-1.1-macos` | Any Mac (one file for Apple Silicon and Intel). |
+| `tesseract-1.2-macos` | Any Mac (one file for Apple Silicon and Intel). |
 
 On a Mac or Linux, make the download runnable once: `chmod +x <file>`. On a Mac, also run
 `xattr -d com.apple.quarantine <file>`, because the files are not signed by Apple.
@@ -46,6 +46,9 @@ stay on the safe side: the games were faster than CCRL's (20s+0.2s) and played o
 | Avalanche 2.1.0 | 3391 | 61.7% (+23 =28 -9) |
 | Velvet 5.1.0 | 3436 | 55.8% (+23 =21 -16) |
 | Leorik 3.2 | 3489 | 45.8% (+15 =25 -20) |
+
+Tesseract 1.2 is newer than that test. It scored +39 ± 15 Elo against 1.1 (1000 games at 8s+0.08s, 1 thread:
+301 wins, 510 draws, 189 losses) and has not been rated against other engines yet.
 
 Stockfish at limited strength gives a lower estimate, a bit above 3200. Version 1.0, 1 thread, 10s+0.1s, 200 games each:
 
