@@ -1,0 +1,4 @@
+# Lets the engine use several processor cores (shared memory is only allowed on isolated pages)
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp

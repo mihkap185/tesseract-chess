@@ -27,6 +27,7 @@ namespace {
 using Clock = std::chrono::steady_clock;
 Clock::time_point startTime;
 int64_t softLimit = 0, hardLimit = 0;  // ms; 0 = none
+std::atomic<bool> pondering{false}, stopOnHit{false};  // stopOnHit: enough thought already, answer as soon as the guess proves right
 std::vector<std::unique_ptr<SearchThread>> threads;
 struct Worker { pthread_t t; bool live = false; };
 std::vector<Worker> workers;
@@ -74,6 +75,15 @@ struct Params {
     // constants of the search, exposed for tuning
     int seMul = 2, seDouble = 15, malusPct = 100;
     int lmrPv = 1018, lmrTtPv = 1270, lmrCut = 1201, lmrTtCap = 931, lmrCheck = 934, lmrSpecial = 1102, lmrCutoffs = 907;
+    // 1.3 ideas, 0 = off
+    int partial = 0;     // when time runs out, use a better move found in the unfinished iteration
+    int lowPly = 0;      // weight of the history of quiet moves near the root (x/128)
+    int ttCutN = 0;      // no TT cutoff when its result contradicts the expected node type
+    int smallPc = 0;     // cut when the TT score is already this far above beta
+    int bonusOver = 0;   // bigger history bonus when beta is beaten by this much
+    int capFut = 0;      // futility pruning for captures (margin)
+    int swing = 0;       // no eval-swing history from singular searches
+    int vote = 0;        // several threads: the best result wins, not the first thread's
     int lmrHistQ = 8592, lmrHistN = 5776, pcMargin = 210, pcImp = 49, nmpStatic = 186, qsSee = 77, deeper = 34;
 } P;
 
@@ -83,7 +93,8 @@ struct Params {
     X(tmScore) X(pawnHistW) X(priorBonus) \
     X(hind) X(alphaRed) X(softFail) X(qsSoft) X(corrLmr) X(postLmr) X(noisyPv) X(oppWorse) X(checkOrd) X(threatOrd) \
     X(threatHist) X(seTriple) X(r50) X(rfpTtPv) X(seMul) X(seDouble) X(malusPct) X(lmrPv) X(lmrTtPv) X(lmrCut) X(lmrTtCap) \
-    X(lmrCheck) X(lmrSpecial) X(lmrCutoffs) X(lmrHistQ) X(lmrHistN) X(pcMargin) X(pcImp) X(nmpStatic) X(qsSee) X(deeper)
+    X(lmrCheck) X(lmrSpecial) X(lmrCutoffs) X(lmrHistQ) X(lmrHistN) X(pcMargin) X(pcImp) X(nmpStatic) X(qsSee) X(deeper) \
+    X(partial) X(lowPly) X(ttCutN) X(smallPc) X(bonusOver) X(capFut) X(swing) X(vote)
 
 void init_reductions() {
     for (int q = 0; q < 2; q++)
@@ -131,10 +142,10 @@ struct MovePicker {
     Move ttMove, killer1, killer2, counter;
     int stage;
     bool skipQuiets = false;
-    Move moves[256];
+    union { Move moves[256]; };  // left unset, like in MoveList
     int scores[256];
     int cur = 0, end = 0;
-    Move bad[256];
+    union { Move bad[256]; };
     int badCount = 0, badCur = 0;
 
     MovePicker(const Position& p, const SearchThread& t, Stack* s, Move tt, bool qs)
@@ -165,6 +176,7 @@ struct MovePicker {
         if ((ss - 2)->contHist) s += (*(ss - 2)->contHist)[pc][to];
         if ((ss - 4)->contHist) s += (*(ss - 4)->contHist)[pc][to] / 2;
         if (P.pawnHistW) s += th.pawnHist[pos.pawn_key() & 511][pc][to] * P.pawnHistW / 128;
+        if (P.lowPly && ss->ply < 4) s += th.lowPly[ss->ply][m.from() | (m.to() << 6)] * P.lowPly / (128 * (1 + ss->ply));
         return s;
     }
     // squares where a quiet move is safe or useful, worked out once per node
@@ -298,7 +310,7 @@ bool time_up(SearchThread& th) {
     if (th.id != 0) return false;
     if (limits.nodes && total_nodes() >= uint64_t(limits.nodes)) return true;
     if ((th.nodes & 1023) != 0) return false;
-    if (hardLimit && elapsed_ms() >= hardLimit) return true;
+    if (hardLimit && elapsed_ms() >= hardLimit && !pondering.load(std::memory_order_relaxed)) return true;
     return false;
 }
 
@@ -460,7 +472,8 @@ int SearchThread::search(Stack* ss, int alpha, int beta, int depth, bool cutNode
     ss->ttPv = excluded ? ss->ttPv : (pvNode || (found && tte->is_pv()));
     const bool ttCapture = ttMove && ttMove.is_tactical();
 
-    if (!pvNode && found && ttScore != VALUE_NONE && tte->d() >= depth && pos.rule50() < 90) {
+    if (!pvNode && found && ttScore != VALUE_NONE && tte->d() >= depth && pos.rule50() < 90 &&
+        !(P.ttCutN && depth <= 8 && cutNode != (ttScore >= beta))) {
         Bound b = tte->bound();
         if ((b == BOUND_LOWER && ttScore >= beta) || (b == BOUND_UPPER && ttScore <= alpha) || b == BOUND_EXACT) {
             // reward a quiet TT move that cuts
@@ -493,7 +506,7 @@ int SearchThread::search(Stack* ss, int alpha, int beta, int depth, bool cutNode
         else if ((ss - 4)->staticEval != VALUE_NONE) improving = ss->staticEval > (ss - 4)->staticEval;
         // quiet move ordering from eval swing of previous move
         Move pm = (ss - 1)->move;
-        if (pm && pm != Move::null() && pm.is_quiet() && (ss - 1)->staticEval != VALUE_NONE && !(ss - 1)->inCheck) {
+        if (pm && pm != Move::null() && pm.is_quiet() && (ss - 1)->staticEval != VALUE_NONE && !(ss - 1)->inCheck && !(P.swing && excluded)) {
             int bonus = std::clamp(-10 * ((ss - 1)->staticEval + ss->staticEval), -1500, 1500);
             update_entry(mainHist[~us][hist_index(ss - 1, pm)], bonus);
         }
@@ -557,6 +570,11 @@ int SearchThread::search(Stack* ss, int alpha, int beta, int depth, bool cutNode
         }
     }
 
+    // the TT already says this is far above beta, only a little less deep than we want
+    if (P.smallPc && !pvNode && !excluded && found && (tte->bound() & BOUND_LOWER) && tte->d() >= depth - 4 && ttScore != VALUE_NONE &&
+        ttScore >= beta + P.smallPc && std::abs(beta) < VALUE_TB_WIN && std::abs(ttScore) < VALUE_TB_WIN)
+        return beta + P.smallPc;
+
     // Internal iterative reduction
     if ((pvNode || cutNode) && depth >= 4 && !ttMove) depth--;
 
@@ -594,6 +612,8 @@ int SearchThread::search(Stack* ss, int alpha, int beta, int depth, bool cutNode
                 }
                 if (!pos.see_ge(m, -P.seeQuiet * lmrDepth)) continue;
             } else {
+                if (P.capFut && !inCheck && !m.is_promo() && lmrDepth < 7 && m.is_capture() &&
+                    ss->staticEval + P.capFut + P.capFut * lmrDepth + PieceValue[m.is_ep() ? PAWN : type_of(pos.piece_on(m.to()))] + hist / 32 <= alpha) continue;
                 if (!pos.see_ge(m, -P.seeNoisy * depth * depth)) continue;
             }
         }
@@ -695,7 +715,7 @@ int SearchThread::search(Stack* ss, int alpha, int beta, int depth, bool cutNode
 
     // ---- History updates ----
     if (bestScore >= beta) {
-        int bonus = history_bonus(depth);
+        int bonus = history_bonus(depth + (P.bonusOver && bestScore > beta + P.bonusOver));
         const int malus = bonus * P.malusPct / 100;
         auto capVictim = [&](Move mv) {
             return mv.is_ep() ? PAWN : (pos.piece_on(mv.to()) == NO_PIECE ? PieceType(0) : type_of(pos.piece_on(mv.to())));
@@ -712,7 +732,9 @@ int SearchThread::search(Stack* ss, int alpha, int beta, int depth, bool cutNode
             updateCont(pos.moved_piece(bestMove), bestMove.to(), bonus);
             auto& ph = pawnHist[pos.pawn_key() & 511];
             if (P.pawnHistW) update_entry(ph[pos.moved_piece(bestMove)][bestMove.to()], bonus);
+            if (P.lowPly && ss->ply < 4) update_entry(lowPly[ss->ply][bestMove.from() | (bestMove.to() << 6)], bonus);
             for (int i = 0; i < nq; i++) {
+                if (P.lowPly && ss->ply < 4) update_entry(lowPly[ss->ply][quietsTried[i].from() | (quietsTried[i].to() << 6)], -malus);
                 update_entry(mainHist[us][hist_index(ss, quietsTried[i])], -malus);
                 updateCont(pos.moved_piece(quietsTried[i]), quietsTried[i].to(), -malus);
                 if (P.pawnHistW) update_entry(ph[pos.moved_piece(quietsTried[i])][quietsTried[i].to()], -malus);
@@ -741,7 +763,7 @@ int SearchThread::search(Stack* ss, int alpha, int beta, int depth, bool cutNode
         }
     }
 
-    if (!excluded) {
+    if (!excluded && !(rootNode && pvIndex)) {  // a 2nd or 3rd line is not the value of the position
         Bound b = bestScore >= beta ? BOUND_LOWER : (pvNode && bestMove ? BOUND_EXACT : BOUND_UPPER);
         tt->store(tte, pos.key(), score_to_tt(bestScore, ss->ply), rawEval, b, depth, bestMove, ss->ttPv);
         // eval correction history from search result
@@ -767,7 +789,10 @@ void SearchThread::search_root() {
     rootMoves.clear();
     MoveList legal;
     pos.legal_moves(legal);
-    for (Move m : legal) rootMoves.push_back(m);
+    for (Move m : legal)
+        if (hardNodes || limits.searchmoves.empty() || std::find(limits.searchmoves.begin(), limits.searchmoves.end(), m) != limits.searchmoves.end()) rootMoves.push_back(m);
+    ponderMove = Move::none();
+    std::memset(lowPly, 0, sizeof(lowPly));
     std::memset(rootMoveNodes, 0, sizeof(rootMoveNodes));
     bestMove = rootMoves.empty() ? Move::none() : rootMoves[0];
     bestScore = -VALUE_INF;
@@ -778,7 +803,7 @@ void SearchThread::search_root() {
     Stack* ss = stackArr + 6;
     for (int i = 0; i < MAX_PLY + 4; i++) (ss + i)->ply = i;
 
-    int maxDepth = hardNodes ? MAX_PLY - 10 : limits.depth ? limits.depth : MAX_PLY - 10;
+    int maxDepth = hardNodes ? MAX_PLY - 10 : limits.depth ? std::min(limits.depth, MAX_PLY - 10) : MAX_PLY - 10;
     if (multiPV > 1 && id == 0 && !hardNodes && rootMoves.size() > 1) { search_root_multi(ss, maxDepth); return; }
     int prevScore = 0, avgScore = 0;
     Move lastBest = Move::none();
@@ -809,9 +834,14 @@ void SearchThread::search_root() {
             } else break;
             delta += delta / 2;
         }
-        if (stopPtr->load(std::memory_order_relaxed) && completedDepth > 0) break;
+        if (stopPtr->load(std::memory_order_relaxed) && completedDepth > 0) {
+            // moves are tried best first and only a finished one gets here, so it beats the last iteration's choice
+            if (P.partial && ss->pvLen > 0) { bestMove = ss->pv[0]; ponderMove = ss->pvLen > 1 ? ss->pv[1] : Move::none(); }
+            break;
+        }
         if (ss->pvLen > 0) bestMove = ss->pv[0];
         else bestMove = iterBest;
+        ponderMove = ss->pvLen > 1 ? ss->pv[1] : Move::none();
         bestScore = score;
         const int scoreDrop = rootDepth > 1 ? avgScore - score : 0;
         avgScore = rootDepth > 1 ? (avgScore + score) / 2 : score;
@@ -834,7 +864,7 @@ void SearchThread::search_root() {
         if (id == 0 && !hardNodes) {
             if (limits.mate && std::abs(score) >= VALUE_MATE_IN_MAX && (VALUE_MATE - std::abs(score) + 1) / 2 <= limits.mate) break;
             // a found forced mate for us can only get shorter with more depth: stop once well confirmed
-            if (!limits.infinite && score >= VALUE_MATE_IN_MAX && rootDepth >= 2 * (VALUE_MATE - score) + 8) break;
+            if (!limits.infinite && !pondering && score >= VALUE_MATE_IN_MAX && rootDepth >= 2 * (VALUE_MATE - score) + 8) break;
             // soft time management
             if (softLimit) {
                 stability = bestMove == lastBest ? std::min(stability + 1, 10) : 0;
@@ -844,7 +874,10 @@ void SearchThread::search_root() {
                 double frac = double(rootMoveNodes[bestMove.from() | (bestMove.to() << 6)]) / tot;
                 double nodeScale = (1.6 - frac) * 1.25;  // ~0.75 .. 2.0
                 double scoreScale = std::clamp(1.0 + scoreDrop * P.tmScore / 1000.0, 0.8, 1.5);
-                if (rootDepth >= 5 && elapsed_ms() > softLimit * stabilityScale * nodeScale * scoreScale) break;
+                if (rootDepth >= 5 && elapsed_ms() > softLimit * stabilityScale * nodeScale * scoreScale) {
+                    if (!pondering) break;
+                    stopOnHit = true;
+                }
             }
         }
     }
@@ -862,6 +895,7 @@ void SearchThread::search_root_multi(Stack* ss, int maxDepth) {
         std::vector<Move> taken;
         bool aborted = false;
         for (int li = 0; li < k; li++) {
+            pvIndex = li;
             rootMoves.clear();
             for (Move m : all)
                 if (std::find(taken.begin(), taken.end(), m) == taken.end()) rootMoves.push_back(m);
@@ -913,10 +947,14 @@ void SearchThread::search_root_multi(Stack* ss, int maxDepth) {
             }
         }
         if (softNodes && nodes.load() >= softNodes) break;
-        if (softLimit && elapsed_ms() > softLimit) break;
+        if (softLimit && elapsed_ms() > softLimit) {
+            if (!pondering) break;
+            stopOnHit = true;
+        }
     }
     rootMoves = all;
-    if (!prev.empty()) { bestMove = prev[0].pv[0]; bestScore = prev[0].score; }
+    pvIndex = 0;
+    if (!prev.empty()) { bestMove = prev[0].pv[0]; bestScore = prev[0].score; ponderMove = prev[0].len > 1 ? prev[0].pv[1] : Move::none(); }
 }
 
 // ---------------- Global control ----------------
@@ -971,6 +1009,30 @@ static void compute_time(const Position& pos) {
     softLimit = std::min(softLimit, hardLimit);
 }
 
+static std::atomic<int> helpersLeft{0};  // threads besides the first that are still searching
+
+// Several threads: each has its own best move. The one with the most depth and score behind it is played.
+static const SearchThread& vote() {
+    const SearchThread* best = threads[0].get();
+    if (!P.vote || threads.size() < 2 || multiPV > 1 || limits.depth || (skillLevel >= 1 && skillLevel <= 9)) return *best;
+    int low = VALUE_NONE;
+    for (auto& t : threads)
+        if (t->completedDepth && t->bestMove) low = std::min(low, t->bestScore);
+    auto votes = [&](Move m) {
+        int64_t v = 0;
+        for (auto& t : threads)
+            if (t->completedDepth && t->bestMove == m) v += int64_t(t->bestScore - low + 14) * t->completedDepth;
+        return v;
+    };
+    for (auto& t : threads) {
+        if (!t->completedDepth || !t->bestMove) continue;
+        if (is_mate_score(best->bestScore) || is_mate_score(t->bestScore)) {  // a sure result: the best score wins
+            if (t->bestScore > best->bestScore) best = t.get();
+        } else if (votes(t->bestMove) > votes(best->bestMove)) best = t.get();
+    }
+    return *best;
+}
+
 void Search::start(const Position& pos, const Limits& lim) {
     wait();
     limits = lim;
@@ -984,6 +1046,8 @@ void Search::start(const Position& pos, const Limits& lim) {
         evalNoise = noise[skillLevel];
     }
     stop = false;
+    pondering = limits.ponder;
+    stopOnHit = false;
     startTime = Clock::now();
     compute_time(pos);
     TT.new_search();
@@ -993,37 +1057,59 @@ void Search::start(const Position& pos, const Limits& lim) {
     }
     jobs.clear();
     jobs.reserve(threads.size());
+    helpersLeft = int(threads.size()) - 1;
     for (size_t i = 0; i < threads.size(); i++) {
         jobs.emplace_back([i] {
-            SearchThread& th = *threads[i];
-            th.search_root();
-            if (i == 0) {
+            threads[i]->search_root();
+            if (i) helpersLeft--;
+            else {
                 // In infinite/ponder mode wait for stop before reporting
-                while (limits.infinite && !stop) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                while ((limits.infinite || pondering) && !stop) std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 stop = true;
+                if (P.vote)
+                    while (helpersLeft > 0) std::this_thread::yield();
+                const SearchThread& th = vote();
                 if (!silent) {
-                    std::cout << "bestmove " << move_to_uci(th.bestMove) << std::endl;
+                    std::string o = "bestmove " + move_to_uci(th.bestMove);
+                    // the best move can change after the reply was noted: only pass on a reply that fits it
+                    if (th.bestMove && th.ponderMove) {
+                        Position end = th.pos;
+                        end.make_move(th.bestMove);
+                        if (end.is_pseudo_legal(th.ponderMove) && end.is_legal(th.ponderMove)) o += " ponder " + move_to_uci(th.ponderMove);
+                    }
+                    std::cout << o << std::endl;
                 }
             }
         });
     }
-#ifdef __EMSCRIPTEN__
-    // browser build: no threads, search runs on the caller (a Web Worker)
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+    // simple browser build: no threads, search runs on the caller (a Web Worker)
     jobs[0]();
     return;
 #endif
     for (size_t i = 0; i < jobs.size(); i++) {
         pthread_attr_t attr;
         pthread_attr_init(&attr);
+#ifdef __EMSCRIPTEN__
+        pthread_attr_setstacksize(&attr, 8 * 1024 * 1024);  // taken from the page's memory; the deepest search needs about 3 MB
+#else
         pthread_attr_setstacksize(&attr, 64 * 1024 * 1024);
+#endif
         Worker w;
         w.live = pthread_create(&w.t, &attr, run_job, &jobs[i]) == 0;
+        if (!w.live && i) helpersLeft--;
         pthread_attr_destroy(&attr);
         workers.push_back(w);
     }
 }
 
+void Search::ponderhit() {
+    pondering = false;  // the clock limits count from here on (time since "go" included)
+    if (stopOnHit) stop = true;
+}
+
 void Search::wait() {
+    if (limits.infinite || pondering) stop = true;  // it would never end by itself
     for (auto& w : workers) if (w.live) pthread_join(w.t, nullptr);
     workers.clear();
 }

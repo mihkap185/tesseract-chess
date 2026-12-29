@@ -12,3 +12,4 @@ data/
 !web/site/data/
 web/clone/native/mihir-bot
 web/clone/native/mihir-bot-*
+!web/site/engine/tesseract-mt.*

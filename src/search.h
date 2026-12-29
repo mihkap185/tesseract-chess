@@ -16,6 +16,8 @@ struct Limits {
     int movestogo = 0, depth = 0, mate = 0;
     int64_t movetime = 0, nodes = 0;
     bool infinite = false;
+    bool ponder = false;                  // thinking on the opponent's time until "ponderhit"
+    std::vector<Move> searchmoves;        // only look at these (empty = all)
 };
 
 using HistEntry = int16_t;
@@ -51,7 +53,8 @@ struct SearchThread {
     int selDepth = 0;
     int rootDepth = 0;
     int completedDepth = 0;
-    Move bestMove;
+    int pvIndex = 0;     // which line of a MultiPV search this is
+    Move bestMove, ponderMove;  // ponderMove: the reply we expect, or none
     int bestScore = -VALUE_INF;
     std::vector<Move> rootMoves;
     uint64_t rootMoveNodes[4096];  // indexed by from|to<<6
@@ -64,6 +67,7 @@ struct SearchThread {
     int16_t pawnCorr[COLOR_NB][16384];
     int16_t npCorr[COLOR_NB][COLOR_NB][16384];  // [stm][piece color][non-pawn key]
 
+    int16_t lowPly[4][SQ_NB * SQ_NB];                       // quiet moves close to the root, this search only
     int16_t pawnHist[512][PIECE_NB][SQ_NB];                 // [pawn structure][piece][to]
 
     void clear();
@@ -88,7 +92,8 @@ void set_threads(int n);
 bool set_param(const std::string& name, int value);  // hidden tuning options (setoption name T_<param>)
 void new_game();
 void start(const Position& pos, const Limits& lim);  // async
-void wait();
+void wait();       // for the search to end; an endless one is stopped first
+void ponderhit();
 Move best_move();
 int last_score();
 uint64_t total_nodes();

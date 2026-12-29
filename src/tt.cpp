@@ -60,7 +60,8 @@ TTEntry* TranspositionTable::probe(Key key, bool& found) const {
     found = false;
     // replacement: lowest (depth - 8 * age)
     TTEntry* rep = &c.e[0];
-    auto worth = [&](const TTEntry& e) { int age = ((256 + gen - e.genBound) & 0xF8) >> 3; return int(e.depth) - 4 * age; };
+    // 263 = 256 + 7: the low 3 bits of genBound (pv, bound) must not borrow from the generation above them
+    auto worth = [&](const TTEntry& e) { int age = ((263 + gen - e.genBound) & 0xF8) >> 3; return int(e.depth) - 4 * age; };
     for (int i = 1; i < 3; i++)
         if (worth(c.e[i]) < worth(*rep)) rep = &c.e[i];
     return rep;

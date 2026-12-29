@@ -188,9 +188,19 @@ function fenProblem(fen) {
   const width = (row) => [...row].reduce((n, ch) => n + (/[1-8]/.test(ch) ? +ch : 1), 0);
   if (rows.length !== 8 || !/^[pnbrqkPNBRQK1-8/]+$/.test(placement) || rows.some((r) => width(r) !== 8) || !/^[wb]$/.test(turn)) return 'That FEN could not be read.';
   if (placement.split('K').length !== 2 || placement.split('k').length !== 2) return 'Not a legal position: each side needs exactly one king.';
+  if (placement.replace(/[^a-z]/gi, '').length > 32) return 'Not a legal position: too many pieces.';
   if (/[pP]/.test(rows[0] + rows[7])) return 'Not a legal position: pawns cannot stand on the first or last rank.';
   if (rules([placement, turn === 'w' ? 'b' : 'w', '- - 0 1'].join(' '), []).check) return `Not a legal position: ${turn === 'w' ? 'Black' : 'White'} is in check, but it is ${turn === 'w' ? "White's" : "Black's"} move.`;
   return null;
+}
+// a FEN whose en passant square cannot be right (no pawn just moved past it) loses that square; the rest is kept
+function cleanFen(fen) {
+  const f = fen.trim().split(/\s+/), ep = f[3] || '-';
+  if (ep === '-') return f.join(' ');
+  const w = f[1] === 'w', board = parseFen(fen).board, at = (r) => board[ep[0] + r];
+  const good = /^[a-h][36]$/.test(ep) && ep[1] === (w ? '6' : '3') && !at(ep[1]) && !at(w ? 7 : 2) && at(w ? 5 : 4) === (w ? 'bP' : 'wP');
+  if (!good) f[3] = '-';
+  return f.join(' ');
 }
 const FIGURINES = { '♔': 'K', '♕': 'Q', '♖': 'R', '♗': 'B', '♘': 'N', '♙': '', '♚': 'K', '♛': 'Q', '♜': 'R', '♝': 'B', '♞': 'N', '♟': '' };
 // moves written with more detail than needed ("Ng1f3", "e2-e4", "ed5"): accepted when only one legal move fits
@@ -207,7 +217,7 @@ function readGame(text) {
   // a bare FEN
   if (/^[pnbrqkPNBRQK1-8]+(\/[pnbrqkPNBRQK1-8]+){7}(\s|$)/.test(text)) {
     const f = text.split(/\s+/);
-    const fen = [f[0], f[1] || 'w', f[2] || '-', f[3] || '-', f[4] || '0', f[5] || '1'].join(' ');
+    const fen = cleanFen([f[0], f[1] || 'w', f[2] || '-', f[3] || '-', f[4] || '0', f[5] || '1'].join(' '));
     const problem = fenProblem(fen);
     return problem ? { error: problem } : { start: fen === START ? null : fen, moves: [] };
   }
@@ -216,7 +226,7 @@ function readGame(text) {
   text = games[0];
   let start = null;
   const fenTag = text.match(/\[FEN\s+"([^"]+)"\]/i);
-  if (fenTag) { start = fenTag[1].trim(); if (fenProblem(start)) return { error: 'The FEN in that PGN is not a legal position.' }; if (start === START) start = null; }
+  if (fenTag) { start = fenTag[1].trim(); if (fenProblem(start)) return { error: 'The FEN in that PGN is not a legal position.' }; start = cleanFen(start); if (start === START) start = null; }
   let body = text.replace(/\[[^\]]*\]/g, ' ').replace(/\{[^}]*\}/g, ' ').replace(/;[^\n]*/g, ' ');
   let prev;
   do { prev = body; body = body.replace(/\([^()]*\)/g, ' '); } while (body !== prev);
@@ -248,19 +258,48 @@ function view() {
 }
 
 // ---------- game engine worker ----------
+// Processor cores for full strength: half of them, up to four. Phones and small devices keep the one-core engine (battery, memory).
+const CORES = matchMedia('(pointer: coarse)').matches || (navigator.deviceMemory || 8) < 4 ? 0 : Math.max(1, Math.min(4, Math.floor((navigator.hardwareConcurrency || 2) / 2)));
+const engineUrl = (threads) => '/js/engine-worker.js?v=2' + (threads ? '&threads=' + threads : '');
+// pd: full-strength Tesseract thinks on while you do, about the reply it expects. That fills its memory, so its
+// next move starts from what it already knows. Only with the multi-core engine: the other one can't be stopped.
+const pd = { threads: 0, now: 0, on: false, busy: false, skip: 0, timer: 0 }; // threads: 0 = one-core engine; busy: a search is running; skip: "bestmove" answers to ignore
+const PONDER_MS = 12000; // then it rests, so a long think doesn't keep the fans running
+let engineName = 'Tesseract'; // the engine gives its own name and version when it starts
 let worker = null, engineReady = false, thinking = false, thinkStart = 0, thinkToken = 0;
 function startWorker() {
   if (worker) worker.terminate();
   engineReady = false; thinking = false;
-  worker = new Worker('/js/engine-worker.js');
+  clearTimeout(pd.timer); Object.assign(pd, { threads: 0, now: 0, on: false, busy: false, skip: 0 });
+  worker = new Worker(engineUrl(CORES));
   worker.onmessage = (e) => {
     const m = e.data;
-    if (m.type === 'ready') { engineReady = true; maybeEngineMove(); render(); }
+    if (m.type === 'ready') { engineReady = true; pd.threads = pd.now = m.threads || 0; send('uci'); maybeEngineMove(); render(); }
     else if (m.type === 'line') onEngineLine(m.line);
   };
   worker.onerror = () => setStatus('The engine could not start in this browser.', '');
 }
 const send = (cmd) => worker.postMessage(cmd);
+// drop the search that is running: its answer is no longer wanted
+function dropSearch() {
+  if (!pd.threads) return startWorker(); // can't be interrupted: start over
+  if (!pd.busy) return; // it already answered
+  send('stop'); pd.skip++; pd.busy = false;
+}
+function startPonder(reply) {
+  if (!pd.threads || !vsTess() || game.level !== 10 || game.result || mode !== 'play' || document.hidden || ideasVisible() || evalShown()) return;
+  if (!rules(game.start, game.moves).moves.includes(reply)) return;
+  send('position ' + posCmd(game.start, game.moves.concat(reply)));
+  send('go infinite');
+  pd.on = pd.busy = true;
+  pd.timer = setTimeout(stopPonder, PONDER_MS);
+}
+function stopPonder() {
+  if (!pd.on) return;
+  clearTimeout(pd.timer);
+  pd.on = false;
+  dropSearch();
+}
 
 let lastInfo = null;
 function parseScore(line) {
@@ -268,18 +307,22 @@ function parseScore(line) {
   return { cp: cp ? +cp[1] : null, mate: mate ? +mate[1] : null };
 }
 function onEngineLine(line) {
+  if (line.startsWith('id name ')) { engineName = line.slice(8).trim(); return; }
+  if (pd.on || pd.skip) { if (pd.skip && line.startsWith('bestmove')) pd.skip--; return; } // not about the move being waited for
   if (line.startsWith('info depth')) {
     const d = line.match(/ depth (\d+)/);
     lastInfo = { depth: d ? +d[1] : 0, ...parseScore(line) };
     if (thinking && vsTess() && mode === 'play') setStatus(`Tesseract is thinking · depth ${lastInfo.depth}`, 'thinking');
   } else if (line.startsWith('bestmove')) {
-    const best = line.split(' ')[1];
+    const [, best, , reply] = line.split(' ');
+    pd.busy = false;
     const token = thinkToken;
     const wait = Math.max(0, 450 - (performance.now() - thinkStart)); // never answer instantly
     setTimeout(() => {
       if (token !== thinkToken || !thinking) return;
       thinking = false;
       if (best && best !== '0000') play(best);
+      if (reply && !premove) startPonder(reply);
       if (premove) setTimeout(runPremove, 60); // brief pause so the engine's move is seen
     }, game.tc ? 0 : wait);
   }
@@ -347,9 +390,12 @@ function cloneMove() {
 function maybeEngineMove() {
   if (!vsEngine() || online() || (!engineReady && !vsClone()) || thinking || game.result || !rulesMod) return;
   if (turnAt(game.start, game.moves) !== engineColor()) return;
+  stopPonder();
   thinking = true; thinkStart = performance.now(); thinkToken++; lastInfo = null;
   if (vsClone()) { cloneMove(); render(); return; }
   const lv = LEVELS[game.level - 1];
+  const cores = game.level === 10 ? pd.threads : 1; // the lower levels are limited by depth or positions: more cores would change them
+  if (pd.threads && pd.now !== cores) { pd.now = cores; send(`setoption name Threads value ${cores}`); }
   send('setoption name MultiPV value 1');
   send(`setoption name WebLevel value ${game.level}`);
   send(`setoption name NoiseSeed value ${game.seed}`);
@@ -359,20 +405,27 @@ function maybeEngineMove() {
     if (game.level === 10) send(`go wtime ${Math.round(clockLeft('w'))} btime ${Math.round(clockLeft('b'))} winc ${game.tc.inc} binc ${game.tc.inc}`);
     else send(`go movetime ${Math.max(60, Math.min(lv.ms, Math.round(left / 40 + game.tc.inc * 0.7)))}`);
   } else send(`go movetime ${lv.ms}`);
+  pd.busy = true;
   render();
 }
 
 // ---------- ideas: Tesseract's best lines for the position on the board (its own worker) ----------
-const ideas = { worker: null, ready: false, busy: false, key: null, want: null, lines: [], depth: 0, fen: null, start: null, moves: [] };
+const ideas = { worker: null, threads: 0, now: 0, ready: false, busy: false, key: null, want: null, lines: [], depth: 0, fen: null, start: null, moves: [] };
 function startIdeasWorker() {
   if (ideas.worker) ideas.worker.terminate();
   ideas.ready = false; ideas.busy = false; ideas.key = null;
-  ideas.worker = new Worker('/js/engine-worker.js');
+  ideas.worker = new Worker(engineUrl(CORES));
   ideas.worker.onmessage = (e) => {
     const m = e.data;
-    if (m.type === 'ready') { ideas.ready = true; runIdeas(); }
+    if (m.type === 'ready') { ideas.ready = true; ideas.threads = ideas.now = m.threads || 0; runIdeas(); }
     else if (m.type === 'line') onIdeasLine(m.line);
   };
+}
+// end the search that is running; the next one starts as soon as it has stopped
+function haltIdeas() {
+  if (!ideas.threads) return startIdeasWorker(); // the one-core engine can't be interrupted: restart it
+  ideas.key = null;
+  ideas.worker.postMessage('stop');
 }
 const ideasVisible = () => mode === 'analysis' || (mode === 'play' && settings.ideas && !netLive()); // no engine help against a friend
 const mihirIdeas = () => settings.ideasWho === 'mihir' && ideasVisible();
@@ -381,7 +434,7 @@ const ideasLevel = () => (strengthSetting() === 'full' ? 10 : mode === 'play' ? 
 function requestIdeas() {
   if (!rulesMod) return;
   $('ideas').hidden = !ideasVisible();
-  if (!ideasVisible()) { ideas.want = null; if (ideas.busy) startIdeasWorker(); return; } // stop a search nobody sees
+  if (!ideasVisible()) { ideas.want = null; if (ideas.busy) haltIdeas(); return; } // stop a search nobody sees
   const v = view();
   if (mihirIdeas()) return requestMihirIdeas(v);
   const want = posCmd(v.start, v.moves) + '|' + settings.lines + '|' + ideasLevel() + '|' + mode;
@@ -390,14 +443,14 @@ function requestIdeas() {
   ideas.start = v.start; ideas.moves = v.moves.slice(); ideas.fen = fenOf(v.start, v.moves);
   ideas.lines = []; ideas.depth = 0;
   renderIdeas();
-  if (ideas.busy) startIdeasWorker(); // a search can't be interrupted inside the worker: restart it
+  if (ideas.busy) haltIdeas();
   else { ideas.key = null; runIdeas(); } // results were cleared, so always search again
 }
 // the same panel and arrows, but showing what Mihir would play instead of the best moves
 function requestMihirIdeas(v) {
   const want = posCmd(v.start, v.moves) + '|mihir';
   if (want === ideas.want) { renderIdeas(); return; }
-  if (ideas.busy) startIdeasWorker();
+  if (ideas.busy) haltIdeas();
   ideas.want = want;
   ideas.start = v.start; ideas.moves = v.moves.slice(); ideas.fen = fenOf(v.start, v.moves);
   ideas.lines = []; ideas.depth = 0; ideas.source = null;
@@ -443,7 +496,8 @@ function runIdeas() {
   const lvl = ideasLevel();
   const ms = lvl < 10 ? LEVELS[lvl - 1].ms : mode === 'analysis' ? 6000 : 2500;
   ideas.busy = true;
-  const w = ideas.worker;
+  const w = ideas.worker, cores = lvl === 10 && mode === 'analysis' ? ideas.threads : 1; // while playing, the opponent needs the cores
+  if (ideas.threads && ideas.now !== cores) { ideas.now = cores; w.postMessage(`setoption name Threads value ${cores}`); }
   w.postMessage(`setoption name MultiPV value ${settings.lines}`);
   w.postMessage(`setoption name WebLevel value ${lvl}`);
   w.postMessage(`setoption name NoiseSeed value ${game.seed}`);
@@ -452,6 +506,7 @@ function runIdeas() {
 }
 function onIdeasLine(line) {
   if (line.startsWith('info depth') && line.includes(' pv ')) {
+    if (!ideas.key || ideas.key !== ideas.want) return; // still about the last position
     const d = +(line.match(/ depth (\d+)/) || [0, 0])[1];
     const k = +(line.match(/ multipv (\d+)/) || [0, 1])[1];
     const pv = line.split(' pv ')[1].trim().split(' ');
@@ -464,7 +519,7 @@ function onIdeasLine(line) {
     // a finished full-strength search also answers the eval bar for this position
     if (ideas.key === ideas.want && ideas.lines[0] && ideas.want && ideas.want.split('|')[2] === '10') evalw.cache.set(posCmd(ideas.start, ideas.moves), ideas.lines[0]);
     scheduleIdeasRender();
-    if (ideas.want !== ideas.key) runIdeas();
+    if (ideas.want && ideas.want !== ideas.key) runIdeas();
   }
 }
 let ideasRaf = 0;
@@ -567,7 +622,7 @@ function startReview() {
   render();
 }
 function addReviewWorker(job) {
-  const w = new Worker('/js/engine-worker.js');
+  const w = new Worker(engineUrl(0));
   let at = null, last = null;
   const next = () => { // one position at a time in order: tested as accurate as a single engine, runs of moves per engine were not
     last = null;
@@ -668,7 +723,7 @@ function renderReview() {
     const mine = mv.filter((m) => m.color === c);
     const acc = accs[c];
     const count = (k) => mine.filter((m) => m.cls === k).length;
-    const name = game.opp === 'human' || !sameLine(game.moves, ana.main, Math.max(game.moves.length, ana.main.length)) || game.start !== ana.start ? (c === 'w' ? 'White' : 'Black') : c === game.user ? 'You' : oppName();
+    const name = !ana.you ? colorName(c) : c === ana.you ? 'You' : /Mihir/.test(ana.src) ? 'Mihir' : /friend/.test(ana.src) ? 'Your friend' : 'Tesseract';
     const d = document.createElement('div');
     d.className = 'side';
     d.innerHTML = `<span class="label">${name}</span><div class="acc">${acc === null ? '–' : acc.toFixed(1) + '%'}</div><span class="acc-l">accuracy</span>
@@ -1049,7 +1104,7 @@ const evalWantIdeas = () => { const v = view(); return posCmd(v.start, v.moves) 
 function startEvalWorker() {
   if (evalw.worker) evalw.worker.terminate();
   evalw.ready = false; evalw.busy = false; evalw.key = null;
-  evalw.worker = new Worker('/js/engine-worker.js');
+  evalw.worker = new Worker(engineUrl(0));
   evalw.worker.onmessage = (e) => {
     const m = e.data;
     if (m.type === 'ready') { evalw.ready = true; runEval(); }
@@ -1163,7 +1218,8 @@ function tickClocks() {
     game.result = loneKing ? { winner: null, why: 'timeout (the other side has only a king)' } : { winner: other, why: 'timeout' };
     premove = null;
     thinkToken++;
-    if (thinking) startWorker();
+    stopPonder();
+    if (thinking && vsTess()) dropSearch();
     thinking = false;
     sound('end');
     persist(); render(); showOver();
@@ -1517,7 +1573,7 @@ const mistakeMsg = (p) => (pz.missed ? 'That is the move. This one will come bac
 // one-off full-strength evaluation (White's view) of a position, in its own worker
 function evaluate(start, moves, ms) {
   return new Promise((resolve) => {
-    const w = new Worker('/js/engine-worker.js');
+    const w = new Worker(engineUrl(0));
     let last = null;
     const end = (v) => { w.terminate(); resolve(v); };
     w.onerror = () => end(null);
@@ -1670,6 +1726,10 @@ const TOOLS = ['wK', 'wQ', 'wR', 'wB', 'wN', 'wP', 'bK', 'bQ', 'bR', 'bB', 'bN',
 function loadEditor(fen) {
   const p = parseFen(fen);
   ed.board = p.board; ed.turn = p.turn; ed.castling = p.castling === '-' ? '' : p.castling;
+  // en passant and the move counters only make sense for exactly this position: dropped once it is changed
+  ed.same = null;
+  const f = editorFen().split(' ');
+  ed.same = { key: f[0] + f[1], rest: `${p.ep || '-'} ${p.half} ${p.full}` };
 }
 function editorFen() {
   const rows = [];
@@ -1685,7 +1745,8 @@ function editorFen() {
   }
   const ok = { K: ed.board.e1 === 'wK' && ed.board.h1 === 'wR', Q: ed.board.e1 === 'wK' && ed.board.a1 === 'wR', k: ed.board.e8 === 'bK' && ed.board.h8 === 'bR', q: ed.board.e8 === 'bK' && ed.board.a8 === 'bR' };
   const cr = 'KQkq'.split('').filter((c) => ed.castling.includes(c) && ok[c]).join('') || '-';
-  return `${rows.join('/')} ${ed.turn} ${cr} - 0 1`;
+  const rest = ed.same?.key === rows.join('/') + ed.turn ? ed.same.rest : '- 0 1';
+  return `${rows.join('/')} ${ed.turn} ${cr} ${rest}`;
 }
 function editorProblem() {
   const pcs = Object.entries(ed.board);
@@ -1695,7 +1756,7 @@ function editorProblem() {
   if (pcs.length > 32) return 'Too many pieces.';
   const fen = editorFen();
   if (!rules(fen, []).ok) return 'This position is not legal.';
-  const other = fen.replace(` ${ed.turn} `, ` ${ed.turn === 'w' ? 'b' : 'w'} `);
+  const other = `${fen.split(' ')[0]} ${ed.turn === 'w' ? 'b' : 'w'} - - 0 1`;
   if (rules(other, []).check) return `${ed.turn === 'w' ? 'Black' : 'White'} is in check, but it is ${ed.turn === 'w' ? "White's" : "Black's"} move.`;
   return null;
 }
@@ -1761,7 +1822,7 @@ $('fen').addEventListener('change', () => {
   const f = $('fen').value.trim().replace(/\s+/g, ' ');
   const parts = f.split(' ');
   if (parts[0].split('/').length !== 8 || !/^[pnbrqkPNBRQK1-8/]+$/.test(parts[0])) { $('ed-msg').textContent = 'That FEN could not be read.'; return; }
-  loadEditor([parts[0], parts[1] || 'w', parts[2] || 'KQkq', '-', '0', '1'].join(' '));
+  loadEditor(cleanFen([parts[0], parts[1] || 'w', parts[2] || 'KQkq', parts[3] || '-', parts[4] || '0', parts[5] || '1'].join(' ')));
   $('fen').blur();
   renderEditor();
 });
@@ -1799,6 +1860,7 @@ function setMode(m) {
   }
   const was = mode;
   mode = m;
+  if (m !== 'play') stopPonder();
   document.querySelectorAll('#modes button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.mode === m)));
   document.querySelectorAll('[data-pane]').forEach((p) => (p.hidden = p.dataset.pane !== m));
   $('moves').hidden = m === 'editor' || m === 'puzzle';
@@ -1838,7 +1900,8 @@ function showBoard() {
 const wantOpp = () => (settings.opp === 'human' && settings.friend === 'online' ? 'online' : settings.opp);
 function startFrom(start, user) {
   thinkToken++;
-  if (thinking) startWorker();
+  stopPonder();
+  if (thinking && vsTess()) dropSearch();
   thinking = false;
   premove = null;
   if (start && wantOpp() === 'online') { settings.friend = 'here'; buildOpp(); } // online games start from the normal position
@@ -1879,6 +1942,7 @@ function canTakeBack() {
 }
 function undo() {
   if (thinking || !canTakeBack()) return;
+  stopPonder();
   document.querySelector('.over')?.remove();
   document.querySelector('.promo')?.remove();
   game.result = null; game.recorded = false;
@@ -1978,7 +2042,7 @@ function buildIdeasControls() {
     b.onclick = () => { settings.lines = n; persist(); requestIdeas(); renderIdeas(); };
     box.appendChild(b);
   }
-  $('who').querySelectorAll('button').forEach((b) => (b.onclick = () => { settings.ideasWho = b.dataset.who; ideas.want = null; if (ideas.busy) startIdeasWorker(); evalw.shown = null; persist(); render(); }));
+  $('who').querySelectorAll('button').forEach((b) => (b.onclick = () => { settings.ideasWho = b.dataset.who; ideas.want = null; if (ideas.busy) haltIdeas(); evalw.shown = null; persist(); render(); }));
   $('strength').querySelectorAll('button').forEach((b) => (b.onclick = () => { if (mode === 'analysis') settings.aStrength = b.dataset.s; else settings.strength = b.dataset.s; persist(); requestIdeas(); renderIdeas(); }));
   const setIdeas = (on) => {
     settings.ideas = on; $('ideas-toggle').setAttribute('aria-pressed', String(on));
@@ -2025,14 +2089,15 @@ $('undo').onclick = undo;
 $('flip').onclick = flip;
 $('a-flip').onclick = flip;
 $('resign').onclick = () => {
-  if (game.result || !game.moves.length) return;
+  if (game.result || (!game.moves.length && !online())) return;
   if (online()) { if (confirm('Resign this game?') && !netSend({ t: 'resign', n: game.n })) netSay('Not connected. Try again in a moment.', 4000); return; }
   const loser = vsEngine() ? game.user : turnAt(game.start, game.moves);
   look = null;
   game.result = { winner: loser === 'w' ? 'b' : 'w', why: 'resignation' };
   premove = null;
   thinkToken++;
-  if (thinking) startWorker();
+  stopPonder();
+  if (thinking && vsTess()) dropSearch();
   thinking = false;
   persist(); render(); showOver();
 };
@@ -2081,7 +2146,7 @@ function pgnText(start, moves, white, black, res) {
 }
 const resultCode = (r) => (!r ? '*' : r.winner === 'w' ? '1-0' : r.winner === 'b' ? '0-1' : '1/2-1/2');
 $('copy-pgn').onclick = () => {
-  const eng = vsClone() ? 'Mihir (clone)' : online() ? 'Friend' : `Tesseract 1.1 (level ${game.level})`;
+  const eng = vsClone() ? 'Mihir (clone)' : online() ? 'Friend' : `${engineName} (level ${game.level})`;
   const w = !vsEngine() ? 'White' : game.user === 'w' ? 'You' : eng, b = !vsEngine() ? 'Black' : game.user === 'b' ? 'You' : eng;
   copyText($('copy-pgn'), pgnText(game.start, game.moves, w, b, resultCode(game.result)), 'Copy PGN');
 };
@@ -2100,6 +2165,7 @@ function readHash() {
   const h = location.hash.slice(1);
   if (!h) return false;
   const q = new URLSearchParams(h);
+  if (!['puzzle', 'game', 'fen', 'moves'].some((k) => q.has(k))) return false; // a link to a section of the page keeps its address
   history.replaceState(null, '', location.pathname + location.search);
   if (q.has('puzzle')) { if (pz.practice) { pz.practice = false; pz.queue = pz.cur = null; } pz.wantId = Math.max(0, (parseInt(q.get('puzzle'), 10) || 1) - 1); setMode('puzzle'); if (pz.list) nextPuzzle(pz.wantId); return true; }
   if (q.has('game')) { const code = readCode(q.get('game')); if (code) joinGame(code); else netSay('That game link is not complete.', 6000); return !!code; }
@@ -2107,6 +2173,7 @@ function readHash() {
   let start = q.has('fen') ? q.get('fen').replace(/_/g, ' ').trim() : null;
   if (start === 'startpos' || start === START) start = null;
   if (start && (start.split(' ').length < 4 || fenProblem(start))) return false;
+  if (start) start = cleanFen(start);
   const moves = [];
   for (const m of (q.get('moves') || '').split('.').filter(Boolean)) {
     if (!rules(start, moves).moves.includes(m)) break;
@@ -2193,6 +2260,7 @@ async function hostGame() {
 }
 function joinGame(code) {
   if (online() && game.code === code && net.code === code && net.state !== 'elsewhere') return;
+  if (!leaveOk()) return;
   settings.opp = 'human'; settings.friend = 'online';
   startFrom(null, 'w');
   game.code = code;

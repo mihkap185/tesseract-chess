@@ -6,6 +6,8 @@
 #include "search.h"
 #include "tt.h"
 #include <algorithm>
+#include <cctype>
+#include <cstring>
 #include <iostream>
 #include <sstream>
 
@@ -35,6 +37,7 @@ static void set_position(Position& pos, std::istringstream& is) {
 static void go(Position& pos, std::istringstream& is) {
     Limits l;
     std::string tok;
+    bool moves = false;  // reading the list after "searchmoves"
     while (is >> tok) {
         if (tok == "wtime") { is >> l.time[WHITE]; l.timed[WHITE] = true; }
         else if (tok == "btime") { is >> l.time[BLACK]; l.timed[BLACK] = true; }
@@ -45,7 +48,10 @@ static void go(Position& pos, std::istringstream& is) {
         else if (tok == "nodes") is >> l.nodes;
         else if (tok == "movetime") is >> l.movetime;
         else if (tok == "mate") is >> l.mate;
-        else if (tok == "infinite" || tok == "ponder") l.infinite = true;
+        else if (tok == "infinite") l.infinite = true;
+        else if (tok == "ponder") l.ponder = true;
+        else if (tok == "searchmoves") moves = true;
+        else if (moves) { if (Move m = pos.parse_uci(tok)) l.searchmoves.push_back(m); }
         else if (tok == "perft") { int d; is >> d; perft_divide(pos, d); return; }
     }
     Search::start(pos, l);
@@ -61,9 +67,10 @@ bool UCI::command(const std::string& line) {
     std::string cmd;
     is >> cmd;
     if (cmd == "uci") {
-        std::cout << "id name Tesseract 1.2\nid author Mihir (AI-built with Claude)\n"
+        std::cout << "id name Tesseract 1.3-dev\nid author Mihir (AI-built with Claude)\n"
                   << "option name Hash type spin default 64 min 1 max 32768\n"
                   << "option name Threads type spin default 1 min 1 max 64\n"
+                  << "option name Ponder type check default false\n"
                   << "option name MultiPV type spin default 1 min 1 max 5\n"
                   << "option name Move Overhead type spin default 30 min 0 max 5000\n"
                   << "option name EvalFile type string default <embedded>\n"
@@ -75,7 +82,11 @@ bool UCI::command(const std::string& line) {
         std::string tok, name, value;
         is >> tok;  // name
         while (is >> tok && tok != "value") name += (name.empty() ? "" : " ") + tok;
-        is >> value;
+        std::getline(is >> std::ws, value);  // the rest of the line: a file path may contain spaces
+        while (!value.empty() && std::isspace((unsigned char)value.back())) value.pop_back();
+        // UCI: option names do not depend on upper or lower case
+        for (const char* known : {"Hash", "Threads", "MultiPV", "Move Overhead", "EvalFile", "UseNNUE", "Ponder"})
+            if (name.size() == std::strlen(known) && std::equal(name.begin(), name.end(), known, [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); })) name = known;
         auto num = [&](int lo, int hi) {
             try { return std::clamp(std::stoi(value), lo, hi); } catch (...) { return lo; }
         };
@@ -112,7 +123,7 @@ bool UCI::command(const std::string& line) {
         Search::stop = true;
         Search::wait();
     } else if (cmd == "ponderhit") {
-        Search::limits.infinite = false;
+        Search::ponderhit();
     } else if (cmd == "quit") {
         Search::stop = true;
         return false;

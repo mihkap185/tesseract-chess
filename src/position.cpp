@@ -83,10 +83,12 @@ void Position::set_fen(const std::string& fen) {
     if (board[A8] != B_ROOK) s.castling &= ~BLACK_OOO;
 
     s.ep = SQ_NONE;
-    if (ep.size() == 2 && ep[0] >= 'a' && ep[0] <= 'h') {
+    if (ep.size() == 2 && ep[0] >= 'a' && ep[0] <= 'h' && ep[1] >= '1' && ep[1] <= '8') {
         Square e = make_sq(ep[0] - 'a', ep[1] - '1');
-        // only keep if a pawn can actually capture
-        if (PawnAttacks[~stm][e] & pieces(stm, PAWN)) s.ep = e;
+        // only keep if a pawn just moved past this square and can actually be captured
+        const int up = pawn_push(stm);
+        if (relative_rank(stm, e) == 5 && board[e] == NO_PIECE && board[e + up] == NO_PIECE &&
+            board[e - up] == make_piece(~stm, PAWN) && (PawnAttacks[~stm][e] & pieces(stm, PAWN))) s.ep = e;
     }
     s.rule50 = r50;
     s.pliesFromNull = 0;
@@ -116,7 +118,8 @@ void Position::set_fen(const std::string& fen) {
     accs.clear();
     accs.reserve(1024);
     accs.resize(1);
-    if (NNUE::enabled()) NNUE::refresh(*this, accs[0]);
+    if (NNUE::enabled()) NNUE::refresh(*this, accs[0].acc);
+    accs[0].ready = true;
 }
 
 bool Position::valid_fen(const std::string& fen) {
@@ -294,8 +297,12 @@ void Position::make_move(Move m) {
     update_pins();
     if (NNUE::enabled()) {
         accs.emplace_back();
-        size_t n = accs.size();
-        NNUE::update(*this, accs[n - 2], accs[n - 1], nadd, addP, addS, nsub, subP, subS);
+        AccEntry& a = accs.back();
+        a.nadd = nadd; a.nsub = nsub;
+        for (int i = 0; i < nadd; i++) { a.addP[i] = addP[i]; a.addS[i] = addS[i]; }
+        for (int i = 0; i < nsub; i++) { a.subP[i] = subP[i]; a.subS[i] = subS[i]; }
+        a.ready = false;
+        if (NNUE::KB > 1) accumulator();  // king buckets need the board as it is now
     }
 }
 
@@ -336,7 +343,12 @@ void Position::make_null() {
     stm = ~stm;
     s.checkers = 0;
     update_pins();
-    if (NNUE::enabled()) accs.push_back(accs.back());
+    if (NNUE::enabled()) {
+        accs.emplace_back();
+        accs.back().nadd = accs.back().nsub = 0;
+        accs.back().ready = false;
+        if (NNUE::KB > 1) accumulator();
+    }
 }
 
 void Position::unmake_null() {
@@ -344,6 +356,17 @@ void Position::unmake_null() {
     states.pop_back();
     if (NNUE::enabled()) accs.pop_back();
     gamePly--;
+}
+
+const NNUE::Accumulator& Position::accumulator() const {
+    size_t i = accs.size() - 1;
+    while (!accs[i].ready) i--;
+    for (; i + 1 < accs.size(); i++) {
+        AccEntry& a = accs[i + 1];
+        NNUE::update(*this, accs[i].acc, a.acc, a.nadd, a.addP, a.addS, a.nsub, a.subP, a.subS);
+        a.ready = true;
+    }
+    return accs.back().acc;
 }
 
 Key Position::key_after(Move m) const {

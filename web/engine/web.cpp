@@ -11,6 +11,29 @@
 #include <emscripten/emscripten.h>
 #include <sstream>
 #include <string>
+#ifdef __EMSCRIPTEN_PTHREADS__
+#include <emscripten/eventloop.h>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
+
+// Multi-core build: commands go through a queue to a thread of their own, like stdin in the downloads. The page's
+// worker never blocks, so "stop" gets through during a search and the engine's output keeps coming out.
+static std::mutex qMutex;
+static std::condition_variable qReady;
+static std::deque<std::string> qLines;
+static void uci_thread() {
+    while (true) {
+        std::unique_lock<std::mutex> lock(qMutex);
+        qReady.wait(lock, [] { return !qLines.empty(); });
+        std::string line = qLines.front();
+        qLines.pop_front();
+        lock.unlock();
+        UCI::command(line);
+    }
+}
+#endif
 
 static const char* StartFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
@@ -23,10 +46,21 @@ EMSCRIPTEN_KEEPALIVE int web_init(int hashMb) {
     TT.resize(hashMb);
     bool ok = NNUE::load("/net.nnue");
     Search::init();
+#ifdef __EMSCRIPTEN_PTHREADS__
+    emscripten_runtime_keepalive_push();  // there is no main(): without this the program ends after the first output
+    std::thread(uci_thread).detach();
+#endif
     return ok ? 1 : 0;
 }
 
+#ifdef __EMSCRIPTEN_PTHREADS__
+EMSCRIPTEN_KEEPALIVE void web_uci(const char* line) {
+    { std::lock_guard<std::mutex> lock(qMutex); qLines.push_back(line); }
+    qReady.notify_one();
+}
+#else
 EMSCRIPTEN_KEEPALIVE void web_uci(const char* line) { UCI::command(line); }
+#endif
 
 // posCmd: "startpos moves e2e4 ..." or "fen <fen> moves ..."
 // returns JSON: {"ok":true,"fen":"...","check":false,"insufficient":false,"moves":["e2e4",...]}

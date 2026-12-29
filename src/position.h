@@ -27,14 +27,26 @@ struct StateInfo {
 };
 
 struct MoveList {
-    Move moves[256];
-    int size = 0;
-    void add(Move m) { moves[size++] = m; }
+    union { Move moves[256]; };  // left unset: filling it on every use costs time
+    int size;
+    MoveList() : size(0) {}
+    void add(Move m) { if (size < 256) moves[size++] = m; }  // legal chess never has more than 218 moves
     Move* begin() { return moves; }
     Move* end() { return moves + size; }
 };
 
 enum GenType { GEN_NOISY, GEN_QUIET, GEN_ALL };
+
+// The network's first layer for one position. After a move only the change is noted; it is worked out when an
+// evaluation needs it, because many positions are cut off before that.
+struct AccEntry {
+    NNUE::Accumulator acc;
+    bool ready;
+    int nadd, nsub;
+    Piece addP[2], subP[2];
+    Square addS[2], subS[2];
+    AccEntry() {}  // left unset on purpose
+};
 
 class Position {
 public:
@@ -90,7 +102,7 @@ public:
     Key key_after(Move m) const;  // approximate (for TT prefetch)
 
     int non_pawn_material(Color c) const;
-    const NNUE::Accumulator& accumulator() const { return accs.back(); }
+    const NNUE::Accumulator& accumulator() const;
 
     static constexpr int SEEValue[7] = {100, 300, 300, 500, 900, 0, 0};
 
@@ -107,7 +119,7 @@ private:
     Color stm;
     int gamePly;
     std::vector<StateInfo> states;
-    std::vector<NNUE::Accumulator> accs;
+    mutable std::vector<AccEntry> accs;
     int castleMask[SQ_NB];
 };
 
