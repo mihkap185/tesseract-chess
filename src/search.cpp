@@ -75,14 +75,14 @@ struct Params {
     // constants of the search, exposed for tuning
     int seMul = 2, seDouble = 15, malusPct = 100;
     int lmrPv = 1018, lmrTtPv = 1270, lmrCut = 1201, lmrTtCap = 931, lmrCheck = 934, lmrSpecial = 1102, lmrCutoffs = 907;
-    // 1.3 ideas, 0 = off
-    int partial = 0;     // when time runs out, use a better move found in the unfinished iteration
+    // 1.3 ideas, 0 = off (partial, ttCutN, bonusOver, swing are on: +3.8 +- 11 together over 2000 games)
+    int partial = 1;     // when time runs out, use a better move found in the unfinished iteration
     int lowPly = 0;      // weight of the history of quiet moves near the root (x/128)
-    int ttCutN = 0;      // no TT cutoff when its result contradicts the expected node type
+    int ttCutN = 1;      // no TT cutoff when its result contradicts the expected node type
     int smallPc = 0;     // cut when the TT score is already this far above beta
-    int bonusOver = 0;   // bigger history bonus when beta is beaten by this much
+    int bonusOver = 80;   // bigger history bonus when beta is beaten by this much
     int capFut = 0;      // futility pruning for captures (margin)
-    int swing = 0;       // no eval-swing history from singular searches
+    int swing = 1;       // no eval-swing history from singular searches
     int vote = 0;        // several threads: the best result wins, not the first thread's
     int lmrHistQ = 8592, lmrHistN = 5776, pcMargin = 210, pcImp = 49, nmpStatic = 186, qsSee = 77, deeper = 34;
 } P;

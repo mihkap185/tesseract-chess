@@ -13,13 +13,13 @@ comes only from Tesseract's own self-play (no Stockfish or other engines' data o
 
 ## Download
 
-Binaries are on the [Releases](../../releases) page ([Tesseract 1.2](../../releases/tag/v1.2)):
+Binaries are on the [Releases](../../releases) page ([Tesseract 1.3](../../releases/tag/v1.3)):
 
 | File | For |
 |---|---|
 | `*-windows-x64-avx2.exe`, `*-linux-x64-avx2` | Most CPUs since about 2015 (Intel Haswell / AMD Zen or newer). Use this one if it runs. |
 | `*-windows-x64-sse41.exe`, `*-linux-x64-sse41` | Older x86-64 CPUs. |
-| `tesseract-1.2-macos` | Any Mac (one file for Apple Silicon and Intel). |
+| `tesseract-1.3-macos` | Any Mac (one file for Apple Silicon and Intel). |
 
 On a Mac or Linux, make the download runnable once: `chmod +x <file>`. On a Mac, also run
 `xattr -d com.apple.quarantine <file>`, because the files are not signed by Apple.
@@ -49,6 +49,9 @@ the games were faster than CCRL's (20s+0.2s) and played on an Apple chip. 1 thre
 Version 1.1 came out about the same in this test (about 3470). Head to head, 1.2 scored +39 ± 15 Elo against 1.1
 (1000 games at 8s+0.08s, 1 thread: 301 wins, 510 draws, 189 losses), so that gain has not shown up against other engines yet.
 
+Version 1.3 beat 1.2 with 108 wins, 177 draws and 69 losses (354 games at 8s+0.08s, 1 thread), +38 ± 26 Elo. That match stopped
+as soon as it had a clear winner, which makes the number look bigger than it is. 1.3 has not played the other engines yet.
+
 Stockfish at limited strength gives a lower estimate, a bit above 3200. Version 1.0, 1 thread, 10s+0.1s, 200 games each:
 
 | Opponent | Score | Elo diff |
@@ -69,8 +72,9 @@ Tesseract speaks UCI. Add the binary as an engine in any chess GUI (Cute Chess, 
 | Move Overhead | 30 | 0–5000 | ms reserved per move for GUI/network lag |
 | EvalFile | embedded | | load a different `.nnue` network |
 | UseNNUE | true | | `false` uses the hand-written evaluation |
+| Ponder | false | | the GUI may let it think on the opponent's time |
 
-No pondering, opening book or tablebases.
+No opening book or tablebases.
 
 Extra commands: `bench [depth]`, `perftsuite`, `selftest`, `nnuecheck`, `d` (print board), `eval`,
 `go perft N`, `datagen <file> <positions> <threads> <nodes> <seed>`.
