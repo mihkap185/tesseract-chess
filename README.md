@@ -49,8 +49,9 @@ the games were faster than CCRL's (20s+0.2s) and played on an Apple chip. 1 thre
 Version 1.1 came out about the same in this test (about 3470). Head to head, 1.2 scored +39 ± 15 Elo against 1.1
 (1000 games at 8s+0.08s, 1 thread: 301 wins, 510 draws, 189 losses), so that gain has not shown up against other engines yet.
 
-Version 1.3 beat 1.2 with 108 wins, 177 draws and 69 losses (354 games at 8s+0.08s, 1 thread), +38 ± 26 Elo. That match stopped
-as soon as it had a clear winner, which makes the number look bigger than it is. 1.3 has not played the other engines yet.
+Version 1.3 scored +20 ± 15 Elo against 1.2 (1000 games at 8s+0.08s, 1 thread: 263 wins, 533 draws, 204 losses). Four of those
+games were lost on time because the computer went to sleep; without them it is between +19 and +22. 1.3 has not played the
+other engines yet.
 
 Stockfish at limited strength gives a lower estimate, a bit above 3200. Version 1.0, 1 thread, 10s+0.1s, 200 games each:
 
